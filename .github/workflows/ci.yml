@@ -25,6 +25,12 @@ jobs:
       - run: npm test
       - run: npm run typecheck
 
+      - name: Tree-sitter parser is generated from grammar.js
+        working-directory: packages/tree-sitter-jotl
+        run: |
+          npm run generate
+          git diff --exit-code -- src
+
   flutter:
     name: Flutter renderer and example (analyze, test)
     runs-on: ubuntu-latest
