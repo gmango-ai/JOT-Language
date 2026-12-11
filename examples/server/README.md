@@ -44,13 +44,15 @@ To run the app natively, point it at the same server:
 
 ```bash
 cd flutter/jotl_flutter/example
-flutter create --platforms=android,ios .   # once: adds the platform folders
-flutter run --dart-define=JOTL_SERVER=http://10.0.2.2:8787/jotl     # Android emulator (10.0.2.2 is the host)
-flutter run --dart-define=JOTL_SERVER=http://127.0.0.1:8787/jotl    # iOS simulator
-flutter run --dart-define=JOTL_SERVER=http://192.168.1.20:8787/jotl # a phone on USB: the address the server printed
+flutter run --release --dart-define=JOTL_SERVER=http://192.168.1.20:8787/jotl # iPhone on USB: the address the server printed
+flutter run --dart-define=JOTL_SERVER=http://127.0.0.1:8787/jotl              # iOS simulator
+flutter create --platforms=android .                                          # once, for Android
+flutter run --dart-define=JOTL_SERVER=http://10.0.2.2:8787/jotl               # Android emulator (10.0.2.2 is the host)
 ```
 
-Plain HTTP is for development only. Android blocks cleartext traffic by default: allow it in a debug-only manifest (`android/app/src/debug/AndroidManifest.xml`, `android:usesCleartextTraffic="true"` on `<application>`), never in the release one. On a real device, use the address the server prints. iOS may need `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in a debug configuration. In production, serve over HTTPS.
+The iOS project is in the repository. Before the first install, turn on Developer Mode on the iPhone (Settings → Privacy & Security), and sign in to Xcode with an Apple ID (Xcode → Settings → Accounts; a free one works). `flutter run` picks the signing identity itself. On first launch, iOS asks whether Lumen may use the local network: allow it. The app's `Info.plist` sets `NSAllowsLocalNetworking`, which allows plain HTTP to local addresses only. Use `--release`: a debug build on an iPhone only opens while `flutter run` is attached. With a free Apple ID the installed app stops opening after 7 days; run it again to reinstall.
+
+Plain HTTP is for development only. Android blocks cleartext traffic by default: allow it in a debug-only manifest (`android/app/src/debug/AndroidManifest.xml`, `android:usesCleartextTraffic="true"` on `<application>`), never in the release one. In production, serve over HTTPS.
 
 Without `JOTL_SERVER` the app shows the bundled G1 storefront. With it, that bundled screen is the offline fallback for `/` on a first launch with no connection.
 

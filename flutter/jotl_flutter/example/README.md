@@ -9,7 +9,7 @@ flutter pub get
 flutter run -d chrome
 ```
 
-To run it on a phone or desktop, add the platform first, for example `flutter create --platforms=android,ios .`.
+The iOS project is included: with an iPhone plugged in (Developer Mode on, and Xcode signed in to an Apple ID), `flutter run --release` installs the app. For Android or desktop, add the platform first, for example `flutter create --platforms=android .`.
 
 Regenerate the bundled screen after editing the `.jot` file (from the repository root):
 
@@ -27,4 +27,4 @@ flutter build web --dart-define=JOTL_SERVER=/jotl --no-web-resources-cdn
 node ../../../examples/server/server.mjs    # http://127.0.0.1:8787
 ```
 
-In the Android emulator, use `--dart-define=JOTL_SERVER=http://10.0.2.2:8787/jotl`. The server's README covers phones and plain HTTP during development.
+On an iPhone, run the server with `HOST=0.0.0.0` and use the address it prints, for example `flutter run --release --dart-define=JOTL_SERVER=http://192.168.1.20:8787/jotl`. In the Android emulator, use `--dart-define=JOTL_SERVER=http://10.0.2.2:8787/jotl`. The server's README covers phones and plain HTTP during development.
