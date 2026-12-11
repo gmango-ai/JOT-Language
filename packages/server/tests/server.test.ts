@@ -122,7 +122,7 @@ describe('errors', () => {
     expect(await res.json()).toMatchObject({
       error: 'render-failed',
       route: '/broken',
-      diagnostics: [{ code: 'unknown-variable', line: 2, file: '/broken' }],
+      diagnostics: [{ code: 'unknown-variable', line: 2, file: '/broken', sourceLine: '  > text: $nope <' }],
     })
     expect(onError).toHaveBeenCalledOnce()
     expect(String(onError.mock.calls[0]?.[0])).toContain('unknown-variable')
@@ -154,7 +154,9 @@ describe('errors', () => {
     })
     const res = await server.handle(get('/'))
     expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'server-error', message: 'database down' })
+    const body = await res.json()
+    expect(body).toMatchObject({ error: 'server-error', message: 'database down' })
+    expect(body.stack).toContain('database down')
   })
 
   it('checks every template without data', async () => {
@@ -243,7 +245,7 @@ describe('options', () => {
     expect(pre.headers.get('access-control-allow-headers')).toContain('JOTL-Accept')
     const res = await server.handle(get('/'))
     expect(res.headers.get('access-control-allow-origin')).toBe('*')
-    expect(res.headers.get('access-control-expose-headers')).toBe('ETag, JOTL-Version')
+    expect(res.headers.get('access-control-expose-headers')).toBe('ETag, JOTL-Version, JOTL-Live')
     const one = make({ cors: 'https://shop.example' })
     expect((await one.handle(get('/static'))).headers.get('access-control-allow-origin')).toBe('https://shop.example')
   })

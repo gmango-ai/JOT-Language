@@ -1,6 +1,6 @@
 # JOTL wire protocol
 
-**Status: draft, with JOTL v0.5 (D37–D41).** How an app fetches screens from a server and sends actions back. `jotlang-server` (`packages/server`) implements the server side and `package:jotl_flutter/remote.dart` the client side, but any HTTP server that follows this document works with the app.
+**Status: draft, with JOTL v0.5 (D37–D43).** How an app fetches screens from a server and sends actions back. `jotlang-server` (`packages/server`) implements the server side and `package:jotl_flutter/remote.dart` the client side, but any HTTP server that follows this document works with the app.
 
 The server renders `.jot` templates with data (RULEBOOK §17–§18) and sends plain IR (`spec/IR.md`). The app never runs code from the server: it renders IR and performs a small, fixed set of built-in actions. Layout, copy, data and flows made of screens, links and forms change on the server without an app release; new tags, device features and host actions need one.
 
@@ -24,11 +24,11 @@ Authorization: Bearer …            (whatever the host adds)
 
 | Response | Meaning |
 |---|---|
-| `200` with an IR document | `Content-Type: application/json`, `JOTL-Version: 0.5`, `ETag`, `Cache-Control: no-cache` |
+| `200` with an IR document | `Content-Type: application/json`, `JOTL-Version: 0.5`, `ETag`, `Cache-Control: no-cache`; from a development server also `JOTL-Live` (§7) |
 | `304 Not Modified` | The cached copy is current. Same `ETag` and `JOTL-Version`. |
 | `406 Not Acceptable` | The server cannot produce any version in `JOTL-Accept`. Body: `{"error": "unsupported-version", "supported": ["0.5"]}`. |
 | `404` | No screen at this path. |
-| `4xx`/`5xx` other | An error. In development the body is `{"error": "render-failed", "diagnostics": [...]}` with the template's diagnostics (`spec/RULEBOOK.md` §22); in production it is generic. |
+| `4xx`/`5xx` other | An error. In development the body has the template's diagnostics or the error's message (§7.2); in production it is generic, e.g. `{"error": "server-error"}`. |
 
 `HEAD` answers like `GET` without a body. A server may answer a screen request with a redirect or any other status its own logic needs; the app treats a non-IR answer as an error (§5).
 
@@ -82,3 +82,59 @@ A screen from the server must never crash an installed app.
 - Values from data are inserted as text and never parsed as markup (D33), so user content cannot add elements or actions.
 - Navigation and posts stay on the base URL; other destinations need `@open`, which the host decides about.
 - The IR contains no code. Do not use server-driven screens to change what the app is for; app store rules apply to the app as a whole.
+
+## 7. Development
+
+A server in development mode (`createJotlServer({ dev: true })`) helps the person editing the screens. Production servers do none of this, so an app built for release behaves the same against both, apart from what this section adds.
+
+Paths under `<base>/_jotl/` are reserved for these endpoints; a screen cannot use them.
+
+### 7.1 Live reload (D42)
+
+Every screen response, `304`s and errors included, carries:
+
+```http
+JOTL-Live: /app/_jotl/changes?since=k3f9.12
+```
+
+The value is a path (§1) that the app polls for changes:
+
+```http
+GET /app/_jotl/changes?since=k3f9.12 HTTP/1.1
+```
+
+| Response | Meaning |
+|---|---|
+| `200 {"version": "k3f9.13", "next": "/app/_jotl/changes?since=k3f9.13"}` | Something changed: a screen, a data file, the config, or the server called `notifyChange()`. |
+| `200 {"version": "k3f9.12", "next": "…?since=k3f9.12"}` after about 25 s | Nothing changed; ask again. |
+
+The server answers at once when `since` is not its current version, so a change made between two polls is not missed, and a server that restarted (its version starts with a new random part) is noticed. When something changes, the app fetches every screen it has open again, with `If-None-Match`, so unchanged screens cost a `304`. Navigation stacks and the scroll position of unchanged screens are kept.
+
+The app holds at most one poll at a time, stops while it is in the background, and waits 1, 2, 4, 8, 16 and then 30 seconds between attempts while the server cannot be reached. `JotlRemote(live: false)` turns this off.
+
+`GET <base>/_jotl/routes` lists the screens: `{"routes": [{"pattern": "/products/[id]", "file": "products/[id].jot"}]}`. Tools such as a preview use it.
+
+### 7.2 Error details (D43)
+
+A screen that does not compile or render answers `500` with:
+
+```json
+{
+  "error": "render-failed",
+  "route": "/",
+  "file": "index.jot",
+  "diagnostics": [
+    {
+      "code": "unknown-tag", "severity": "error",
+      "message": "Unknown tag `heding`.", "hint": "Did you mean `heading`?",
+      "file": "index.jot", "line": 39, "column": 7, "endLine": 39, "endColumn": 13,
+      "sourceLine": "    > heding.3: Browse the collections <"
+    }
+  ]
+}
+```
+
+Lines and columns are 1-based; `endColumn` is exclusive. `file` is relative to the screens folder; a diagnostic in `jotl.config.jot` names that file instead. An error thrown by a data loader or an action answers `{"error": "server-error", "message": "…", "stack": "…"}`.
+
+The app shows these details in place of the screen, also when it had a good copy before, so the problem is seen on the device where it happens. When the server sent `JOTL-Live`, the screen comes back by itself once the file is fixed. Connection errors keep the cached copy, as in §5.
+

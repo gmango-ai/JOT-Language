@@ -155,7 +155,7 @@ try {
   await click(page, 'button', 'Back to the shop')
   await waitFor(page, 'Cart (0)')
 
-  check('editing a .jot on the server changes the running app, with no rebuild')
+  check('editing a .jot on the server updates the running app by itself: no rebuild, no refresh')
   const index = join(screensDir, 'index.jot')
   const before = readFileSync(index, 'utf8')
   const edited = before
@@ -166,12 +166,21 @@ try {
     )
   assert.notEqual(edited, before)
   writeFileSync(index, edited)
-  await click(page, 'button', /Cart \(0\)/) // open another screen and come back: the home screen revalidates
-  await waitFor(page, 'Your cart is empty.')
-  await click(page, 'button', 'Continue shopping')
-  await waitFor(page, 'Free shipping on every order this week.')
+  await waitFor(page, 'Free shipping on every order this week.', 5000) // live reload (D42)
   await waitFor(page, 'Browse the collections')
   await shot(page, 'remote-edited-1280')
+
+  check('a mistake in a .jot shows its file, line and message in the app; fixing it brings the screen back')
+  const lines = edited.split('\n')
+  const broken = lines.findIndex((l) => l.includes('> heading.3: Browse the collections <'))
+  lines[broken] = lines[broken].replace('> heading.3:', '> heding.3:')
+  writeFileSync(index, lines.join('\n'))
+  await waitFor(page, 'This screen has a problem', 5000)
+  await waitFor(page, `index.jot:${broken + 1}:`)
+  await waitFor(page, 'heding')
+  await shot(page, 'remote-error-1280')
+  writeFileSync(index, edited)
+  await waitFor(page, 'Browse the collections', 5000)
 
   check('phone layout from the same server')
   const phone = await openApp(390, 2400)

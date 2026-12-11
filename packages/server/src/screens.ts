@@ -27,6 +27,11 @@ export interface ScreenSet {
   routes(): Promise<ScreenRoute[]>
   read(route: ScreenRoute): Promise<ScreenSource>
   config(): Promise<ProjectConfig | undefined>
+  /**
+   * Calls `onChange` when a file of the set changes (development only; a
+   * record never changes). Resolves to a function that stops watching.
+   */
+  watch?(onChange: () => void): Promise<() => void>
 }
 
 /** Screens given as `{ "/": source, "/products/:id": source }`. */
@@ -83,6 +88,24 @@ export function folderScreens(dir: string, dev: boolean): ScreenSet {
     return sortRoutes([...found].map(([pattern, file]) => ({ pattern, segments: parsePattern(pattern), file })))
   }
 
+  /** The nearest `jotl.config.jot` at or above the folder. */
+  const findConfig = (): Promise<string | undefined> =>
+    (configPath ??= (async () => {
+      const { fs, path } = await load()
+      let current = path.resolve(dir)
+      while (true) {
+        const candidate = path.join(current, 'jotl.config.jot')
+        try {
+          await fs.access(candidate)
+          return candidate
+        } catch {
+          const parent = path.dirname(current)
+          if (parent === current) return undefined
+          current = parent
+        }
+      }
+    })())
+
   return {
     async routes() {
       if (dev) return scan()
@@ -104,21 +127,7 @@ export function folderScreens(dir: string, dev: boolean): ScreenSet {
 
     async config() {
       const { fs, path } = await load()
-      configPath ??= (async () => {
-        let current = path.resolve(dir)
-        while (true) {
-          const candidate = path.join(current, 'jotl.config.jot')
-          try {
-            await fs.access(candidate)
-            return candidate
-          } catch {
-            const parent = path.dirname(current)
-            if (parent === current) return undefined
-            current = parent
-          }
-        }
-      })()
-      const file = await configPath
+      const file = await findConfig()
       if (!file) return undefined
       if (configCache && !dev) return configCache
       const mtime = (await fs.stat(file)).mtimeMs
@@ -126,6 +135,39 @@ export function folderScreens(dir: string, dev: boolean): ScreenSet {
       const text = await fs.readFile(file, 'utf8')
       configCache = { text, path: path.relative(path.resolve(dir), file) || 'jotl.config.jot', version: `${mtime}:${text.length}`, mtime }
       return configCache
+    },
+
+    async watch(onChange) {
+      const [{ watch }, { fs, path }] = await Promise.all([import('node:fs'), load()])
+      const root = path.resolve(dir)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      // Editors write a file in several steps (temp file, rename); report once.
+      const changed = (_event: string, name: string | Buffer | null): void => {
+        const base = name ? path.basename(String(name)) : ''
+        if (base.startsWith('.') || base.endsWith('~') || base.endsWith('.swp') || /^\d+$/.test(base)) return
+        clearTimeout(timer)
+        timer = setTimeout(onChange, 40)
+      }
+      const watchers: import('node:fs').FSWatcher[] = []
+      try {
+        watchers.push(watch(root, { recursive: true }, changed))
+      } catch {
+        // No recursive watching on this platform (Node 18 on Linux): watch each folder.
+        const walk = async (folder: string): Promise<void> => {
+          watchers.push(watch(folder, changed))
+          for (const e of await fs.readdir(folder, { withFileTypes: true })) {
+            if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules') await walk(path.join(folder, e.name))
+          }
+        }
+        await walk(root)
+      }
+      const config = await findConfig()
+      if (config && !config.startsWith(root + path.sep)) watchers.push(watch(config, changed))
+      for (const w of watchers) w.unref()
+      return () => {
+        clearTimeout(timer)
+        for (const w of watchers) w.close()
+      }
     },
   }
 }

@@ -28,7 +28,7 @@ node examples/server/server.mjs             # http://127.0.0.1:8787
 
 The server answers JOTL requests under `/jotl` and serves the web build at `/`, so the app and its screens share an origin and need no CORS. It checks every screen at startup and prints the diagnostics of any that fail. Environment variables: `PORT` (8787), `HOST` (127.0.0.1), `SCREENS_DIR`, `WEB_DIR` and `NODE_ENV=production` (generic error answers, no diagnostics).
 
-Try it: change the heading in `screens/index.jot`, then pull down or reopen the screen in the app.
+Try it: change the heading in `screens/index.jot` and save. The app updates by itself within a second. Then misspell a tag (`> heding.3:`): the app shows the file, line and message, and fixing it brings the screen back.
 
 ### On a phone
 
@@ -65,9 +65,10 @@ Without `JOTL_SERVER` the app shows the bundled G1 storefront. With it, that bun
 3. a form posts its fields (the newsletter sign-up)
 4. `@navigate` opens a product page and `@back` returns
 5. checkout posts the form and navigates to the order
-6. editing a `.jot` on the server changes the running app, with no rebuild
-7. the phone layout comes from the same server
-8. with the server stopped, screens come from the cache, and an unseen screen shows the error view
+6. editing a `.jot` on the server updates the running app by itself, with no rebuild and no refresh
+7. a mistake in a `.jot` shows its file, line and message in the app, and fixing it brings the screen back
+8. the phone layout comes from the same server
+9. with the server stopped, screens come from the cache, and an unseen screen shows the error view
 
 After the build steps above:
 

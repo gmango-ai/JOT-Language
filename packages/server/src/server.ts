@@ -19,8 +19,9 @@ import {
   readPost,
   reload,
 } from './protocol'
+import { LiveVersion } from './live'
 import { type Route, matchRoute, parsePattern, sortRoutes } from './routes'
-import { type ScreenRoute, type ScreenSet, folderScreens, recordScreens } from './screens'
+import { type ProjectConfig, type ScreenRoute, type ScreenSet, folderScreens, recordScreens } from './screens'
 
 export interface LoaderContext {
   request: Request
@@ -62,11 +63,19 @@ export interface JotlServerOptions {
   /** A prefix the app's base URL includes, e.g. `/app`; requests outside it are 404. */
   basePath?: string
   /**
-   * Development mode: errors are answered with their diagnostics, and a
-   * screens folder is re-read when files change. Off by default, so production
-   * responses never reveal templates or data.
+   * Development mode: errors are answered with their diagnostics, a screens
+   * folder is re-read when files change, and apps are told about changes
+   * (`live`). Off by default, so production responses never reveal templates
+   * or data.
    */
   dev?: boolean
+  /**
+   * Live updates in development (D42): IR responses carry `JOTL-Live`, and
+   * apps long-poll `<base>/_jotl/changes` to reload as soon as a screen
+   * changes. On by default with `dev`; `timeout` is how long a poll waits
+   * (default 25 s). Ignored without `dev`.
+   */
+  live?: boolean | { timeout?: number }
   /** Adds CORS headers: `true` allows any origin; a string allows that origin. For web clients. */
   cors?: boolean | string
   /** Called for every failed render, loader or action. Defaults to `console.error`. */
@@ -93,7 +102,20 @@ export interface JotlServer {
   /** Every screen's route, in matching order. */
   routes(): Promise<string[]>
   /** Checks every template without data (RULEBOOK §17.7). */
-  check(): Promise<{ route: string; file: string; diagnostics: Diagnostic[] }[]>
+  check(): Promise<{ route: string; file: string; diagnostics: ServerDiagnostic[] }[]>
+  /**
+   * Tells live apps that something changed, so they reload their screens:
+   * call it after data changes, for example. Screen files are watched already.
+   * Does nothing without `dev`.
+   */
+  notifyChange(): void
+  /** Stops watching files and answers any waiting live poll. */
+  close(): Promise<void>
+}
+
+/** A diagnostic with the text of its line, as development error bodies carry it (D43). */
+export interface ServerDiagnostic extends Diagnostic {
+  sourceLine?: string
 }
 
 /** A render that produced diagnostics instead of IR. */
@@ -101,7 +123,7 @@ export class JotlRenderError extends Error {
   constructor(
     readonly route: string,
     readonly file: string,
-    readonly diagnostics: Diagnostic[],
+    readonly diagnostics: ServerDiagnostic[],
   ) {
     super(`${file}: ${diagnostics.filter((d) => d.severity === 'error').length} error(s)\n${diagnostics.map((d) => formatDiagnostic(d, d.file ?? file)).join('\n')}`)
     this.name = 'JotlRenderError'
@@ -122,13 +144,38 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
   )
   const base = normalizeBase(options.basePath)
   const report = options.onError ?? ((error: unknown) => console.error(error instanceof Error ? error.message : error))
-  const templates = new Map<string, { version: string; template: JotlTemplate }>()
+  const templates = new Map<string, { version: string; template: JotlTemplate; source: string }>()
+
+  // Live updates (D42).
+  const liveOn = dev && options.live !== false
+  const liveTimeout = (typeof options.live === 'object' && options.live.timeout) || 25_000
+  const live = new LiveVersion()
+  let watching: Promise<() => void> | undefined
+  const startWatching = (): void => {
+    if (!liveOn || watching || !screens.watch) return
+    watching = screens.watch(() => live.bump()).catch((error: unknown) => {
+      report(error, new Request('http://jotl.invalid/_jotl/changes'))
+      return () => {}
+    })
+  }
+  const liveHeaders = (): Record<string, string> => {
+    if (!liveOn) return {}
+    startWatching()
+    return { 'jotl-live': `${base}/_jotl/changes?since=${encodeURIComponent(live.current)}` }
+  }
+  /** Errors and 404s carry `JOTL-Live` too, so an app shows the fix as soon as it is saved. */
+  const withLive = (response: Response): Response => {
+    if (!liveOn || response.headers.has('jotl-live')) return response
+    const copy = new Response(response.body, response)
+    for (const [k, v] of Object.entries(liveHeaders())) copy.headers.set(k, v)
+    return copy
+  }
 
   const corsHeaders = (): Record<string, string> => {
     if (!options.cors) return {}
     return {
       'access-control-allow-origin': options.cors === true ? '*' : options.cors,
-      'access-control-expose-headers': 'ETag, JOTL-Version',
+      'access-control-expose-headers': 'ETag, JOTL-Version, JOTL-Live',
       ...(options.cors === true ? {} : { vary: 'Origin' }),
     }
   }
@@ -144,15 +191,24 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
     return copy
   }
 
-  const template = async (route: ScreenRoute): Promise<JotlTemplate> => {
+  const template = async (route: ScreenRoute): Promise<{ template: JotlTemplate; source: string; config?: ProjectConfig }> => {
     const [{ source, version }, config] = await Promise.all([screens.read(route), screens.config()])
     const key = `${version}|${config?.version ?? ''}`
     const cached = templates.get(route.file)
-    if (cached && cached.version === key) return cached.template
+    if (cached && cached.version === key) return { template: cached.template, source, config }
     const t = compileTemplate(source, config ? { projectConfig: config.text, projectConfigPath: config.path } : {})
-    templates.set(route.file, { version: key, template: t })
-    return t
+    templates.set(route.file, { version: key, template: t, source })
+    return { template: t, source, config }
   }
+
+  /** Names the file of each diagnostic and adds the text of its line (D43). */
+  const located = (diagnostics: Diagnostic[], route: ScreenRoute, source: string, config?: ProjectConfig): ServerDiagnostic[] =>
+    diagnostics.map((d) => {
+      const file = d.file ?? route.file
+      const text = file === route.file ? source : config && file === config.path ? config.text : undefined
+      const sourceLine = text?.split(/\r?\n/)[d.line - 1]
+      return sourceLine === undefined ? { ...d, file } : { ...d, file, sourceLine }
+    })
 
   const failure = (error: unknown, request: Request): Response => {
     report(error, request)
@@ -161,13 +217,14 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
     if (error instanceof JotlRenderError) {
       return json({ error: 'render-failed', route: error.route, file: error.file, diagnostics: error.diagnostics }, 500)
     }
-    return json({ error: 'server-error', message: error instanceof Error ? error.message : String(error) }, 500)
+    if (error instanceof Error) return json({ error: 'server-error', message: error.message, ...(error.stack ? { stack: error.stack } : {}) }, 500)
+    return json({ error: 'server-error', message: String(error) }, 500)
   }
 
   /** Renders a matched screen; returns the IR as a string, or a loader's own Response. */
   const render = async (route: ScreenRoute, params: Record<string, string>, request: Request, data?: { value: unknown }): Promise<string | Response> => {
-    const t = await template(route)
-    if (!t.ok) throw new JotlRenderError(route.pattern, route.file, withFile(t.diagnostics, route.file))
+    const { template: t, source, config } = await template(route)
+    if (!t.ok) throw new JotlRenderError(route.pattern, route.file, located(t.diagnostics, route, source, config))
     let value: unknown = {}
     if (data) value = data.value
     else {
@@ -179,13 +236,13 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
       }
     }
     const result = t.render(value)
-    if (!result.ir) throw new JotlRenderError(route.pattern, route.file, withFile(result.diagnostics, route.file))
+    if (!result.ir) throw new JotlRenderError(route.pattern, route.file, located(result.diagnostics, route, source, config))
     return JSON.stringify(result.ir)
   }
 
   const irResponse = (body: string, request: Request, status = 200): Response => {
     const etag = etagFor(body)
-    const headers = { 'content-type': JSON_TYPE, 'jotl-version': IR_VERSION, etag, 'cache-control': 'no-cache', vary: 'JOTL-Accept' }
+    const headers = { 'content-type': JSON_TYPE, 'jotl-version': IR_VERSION, etag, 'cache-control': 'no-cache', vary: 'JOTL-Accept', ...liveHeaders() }
     if (status === 200 && notModified(request, etag)) return new Response(null, { status: 304, headers })
     return new Response(request.method === 'HEAD' ? null : body, { status, headers })
   }
@@ -203,6 +260,21 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
     if (notAcceptable) return notAcceptable
     const out = await render(match.route, match.params, request)
     return typeof out === 'string' ? irResponse(out, request) : out
+  }
+
+  /** Development endpoints under `<base>/_jotl/` (D42). */
+  const devEndpoint = async (request: Request, pathname: string): Promise<Response> => {
+    if (!dev || (request.method !== 'GET' && request.method !== 'HEAD')) return json({ error: 'not-found' }, 404)
+    if (pathname === '/_jotl/changes' && liveOn) {
+      startWatching()
+      const since = new URL(request.url).searchParams.get('since') ?? ''
+      const version = await live.wait(since, liveTimeout, request.signal)
+      return json({ version, next: `${base}/_jotl/changes?since=${encodeURIComponent(version)}` }, 200, { 'cache-control': 'no-store' })
+    }
+    if (pathname === '/_jotl/routes') {
+      return json({ routes: (await screens.routes()).map((r) => ({ pattern: r.pattern, file: r.file })) }, 200, { 'cache-control': 'no-store' })
+    }
+    return json({ error: 'not-found' }, 404)
   }
 
   const postAction = async (request: Request, pathname: string): Promise<Response> => {
@@ -234,11 +306,13 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
             }),
           )
         }
-        if (request.method === 'GET' || request.method === 'HEAD') return withCors(await getScreen(request, pathname))
+        if (pathname.startsWith('/_jotl/')) return withCors(await devEndpoint(request, pathname))
+        if (request.method === 'GET' || request.method === 'HEAD') return withCors(withLive(await getScreen(request, pathname)))
         if (request.method === 'POST') return withCors(await postAction(request, pathname))
         return withCors(json({ error: 'method-not-allowed' }, 405, { allow: 'GET, HEAD, POST' }))
       } catch (error) {
-        return withCors(failure(error, request))
+        const response = failure(error, request)
+        return withCors(request.method === 'GET' || request.method === 'HEAD' ? withLive(response) : response)
       }
     },
 
@@ -250,7 +324,9 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
       const out = await render(match.route, match.params, request, 'data' in screenOptions ? { value: screenOptions.data } : undefined)
       if (typeof out !== 'string') return out
       const body = out
-      return withCors(new Response(body, { status: screenOptions.status ?? 200, headers: { 'content-type': JSON_TYPE, 'jotl-version': IR_VERSION, etag: etagFor(body) } }))
+      return withCors(
+        new Response(body, { status: screenOptions.status ?? 200, headers: { 'content-type': JSON_TYPE, 'jotl-version': IR_VERSION, etag: etagFor(body), ...liveHeaders() } }),
+      )
     },
 
     navigate: (path) => withCors(navigate(path)),
@@ -261,19 +337,26 @@ export function createJotlServer(options: JotlServerOptions): JotlServer {
     },
 
     async check() {
-      const out: { route: string; file: string; diagnostics: Diagnostic[] }[] = []
+      const out: { route: string; file: string; diagnostics: ServerDiagnostic[] }[] = []
       for (const route of await screens.routes()) {
-        const t = await template(route)
-        out.push({ route: route.pattern, file: route.file, diagnostics: withFile(t.diagnostics, route.file) })
+        const { template: t, source, config } = await template(route)
+        out.push({ route: route.pattern, file: route.file, diagnostics: located(t.diagnostics, route, source, config) })
       }
       return out
     },
+
+    notifyChange() {
+      if (liveOn) live.bump()
+    },
+
+    async close() {
+      const stop = await watching
+      watching = undefined
+      stop?.()
+      live.release()
+    },
   }
   return server
-}
-
-function withFile(diagnostics: Diagnostic[], file: string): Diagnostic[] {
-  return diagnostics.map((d) => (d.file ? d : { ...d, file }))
 }
 
 function normalizeBase(basePath: string | undefined): string {

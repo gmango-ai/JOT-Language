@@ -8,4 +8,5 @@ library;
 export 'jotl_flutter.dart';
 export 'src/remote/cache.dart';
 export 'src/remote/client.dart';
+export 'src/remote/dev_error.dart';
 export 'src/remote/remote.dart';

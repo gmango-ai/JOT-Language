@@ -7,6 +7,7 @@ export {
   type Loader,
   type LoaderContext,
   type ScreenOptions,
+  type ServerDiagnostic,
   createJotlServer,
 } from './server'
 export { BadRequestError, type PostBody, SUPPORTED_VERSIONS, isLocalPath, navigate, readPost, reload } from './protocol'
