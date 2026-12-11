@@ -1,0 +1,15 @@
+{
+  "name": "jotlang-voice-agent",
+  "private": true,
+  "type": "module",
+  "description": "Talk to an AI agent that writes each person's JOTL screens; jotlang-server serves them to the Flutter app with live reload.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "e2e": "node e2e.mjs",
+    "report": "node report.mjs"
+  },
+  "dependencies": {
+    "openai": "^7.72.0"
+  }
+}

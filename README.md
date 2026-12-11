@@ -141,6 +141,7 @@ JotlRemote(
 ```
 
 - [`examples/server`](./examples/server) runs the Lumen storefront this way end to end, with a cart, product pages, checkout and a browser test. Its README covers running it with the example app on the web, in the Android emulator (`http://10.0.2.2:8787/jotl`) and in the iOS simulator. Plain HTTP is for development only.
+- [`examples/voice-agent`](./examples/voice-agent) has a voice model (OpenAI Realtime) design each person's screens while they talk: it writes JOTL, the compiler checks every screen before it is saved, and each person's own `jotlang-server` serves them to the example app with live reload. Its console also measures how often the model's JOTL compiles on the first try.
 - [`packages/server/README.md`](./packages/server/README.md) documents `jotlang-server`. It runs on Node, Bun, Deno and Hono.
 - [`flutter/jotl_flutter/README.md`](./flutter/jotl_flutter/README.md#screens-from-a-server) documents remote mode: caching, offline fallbacks, auth headers and host actions.
 - [`spec/PROTOCOL.md`](./spec/PROTOCOL.md) is the wire protocol, and RULEBOOK §17–§18 the template language. A missing data path is a compile-time diagnostic with a source span, and data values are always text, never markup.
@@ -165,7 +166,7 @@ npx jotlang compile screens/index.jot --target ir --data sample.json
 | `packages/vscode-extension` | VS Code extension |
 | `conformance/cases` | Shared v0.5 corpus: each `.jot` has a committed `.ir.json` or `.diagnostics.json`; the compiler and the Flutter renderer both test against it |
 | `flutter/jotl_flutter` | Flutter package that renders JOTL IR as native widgets |
-| `examples/` | Example projects: `examples/storefront` is the G1 screen, `examples/server` the G2 server |
+| `examples/` | Example projects: `examples/storefront` is the G1 screen, `examples/server` the G2 server, `examples/voice-agent` a voice model that writes each person's screens |
 | `flutter/jotl_flutter/example` | Flutter app showing the storefront, bundled or from `examples/server` |
 
 ## Development
