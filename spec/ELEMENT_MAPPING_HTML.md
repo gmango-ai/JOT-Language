@@ -1,5 +1,7 @@
 # JOTLANG → HTML Element Mapping (v0.4)
 
+> **Legacy.** Describes the frozen v0.4 HTML target. Code comments that cite `spec/ELEMENT_MAPPING.md` refer to this file. The v0.5 Flutter mapping will be `ELEMENT_MAPPING_FLUTTER.md`.
+
 This document defines how JOTL tags compile to HTML elements. The compiler uses this as its authoritative reference.
 
 **Note on syntax:** This document uses v0.4 syntax with `>>`/`<<` directives, `>`/`<` blocks, `/>`/`</` inline, and `!>` void elements. See RULEBOOK for syntax rules.

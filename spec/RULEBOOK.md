@@ -1,871 +1,564 @@
-# JOTLANG v0.4 Rule Book
+# JOTL v0.5 Rule Book
 
-**JOTLANG — Draft Specification**
+**Status: draft v0.5.** This is the authoritative specification of the JOTL language. It merges the v0.5 post-session draft (`spec/drafts/v0.5-post-session.md`, sections 1–8) into the v0.4 rules that still stand (`spec/RULEBOOK-v0.4.md`). Where the draft left a question open, the answer comes from `spec/DECISIONS.md`, cited as (Dn). Sections marked **TBD** are not part of v0.5.
 
-This document is the working specification for JOTL v0.4. It captures every design decision made so far and flags the open questions that still need resolution. Rules are numbered so they can be referenced and amended individually.
-
-*Revision history:*
-- *v0.4 — directives moved to `>>`/`<<`; inline moved to `/>`/`</`; `!>` repurposed for void elements (no body, no closer); `/` and `|` self-close forms removed; `|>`/`<|` reserved for future structural additions; `.variant` syntax added for enumerated variants; component/inline unification; unquoted numeric/boolean/identifier attribute values; responsive overrides via `^(breakpoint)=value`; layout/style attribute distinction.*
-- *v0.3 — mandatory `:` content delimiter added to block and inline elements.*
-- *v0.2 — sigil system consolidated to `&`/`@`/`$`; `/italic/` replaced with `_italic_`; `{...}` added as optional expression wrapper.*
+- **Primary target:** Flutter, through the JOTL IR (`spec/IR.md`) and the `jotl_flutter` renderer.
+- **Legacy targets:** the HTML compiler and `solid-jotlang` implement v0.4 and are frozen (D2).
+- **Primary use case:** a model or a person writes a `.jot` document; the compiler validates it and produces IR; a Flutter app renders the IR natively.
 
 ---
 
-## 1. Design Principles
+## 1. Design principles
 
-1.1. **As simple as Markdown, as powerful as XML.** Content-shaped things use lightweight sigils; structure-shaped things use a consistent bracket grammar.
+1.1. **As simple as Markdown, as structured as XML.** Content uses lightweight sigils; structure uses one consistent bracket grammar.
 
-1.2. **Readable by humans and AI.** Syntax should be scannable without syntax highlighting and use fewer tokens than equivalent HTML.
+1.2. **Readable by people and models.** Scannable without highlighting; fewer tokens than the equivalent HTML or JSON widget tree.
 
-1.3. **One sigil, one job.** Each symbol does exactly one thing, and the symbol's shape should suggest its meaning where possible.
+1.3. **One sigil, one job.**
 
-1.4. **Reduce nesting.** Structural nesting should reflect semantic nesting, not styling or layout wrappers.
+1.4. **Nesting follows meaning.** Wrappers exist for semantics or layout, not for styling.
 
-1.5. **Visual grammar for entry and exit.** A reader should be able to identify where any block starts and ends without matching tag names.
+1.5. **Visible entry and exit.** Every structure has an opener and a closer a reader can find without matching names.
 
-1.6. **Single-file components with separated concerns.** Markup, style, and script live in one file but in clearly distinct directive sections.
+1.6. **Variants express kinds; attributes express configuration.** `button.primary` is a kind of button; `size=lg` configures it.
 
-1.7. **Ergonomic to type.** Sigil choices account for keyboard layout and typing frequency.
+1.7. **Strict and explainable.** Anything the compiler does not understand is a diagnostic with a location and, where possible, the fix. Nothing is silently ignored.
 
-1.8. **No premature cross-target abstraction.** v1 targets HTML.
+1.8. **The host owns the look.** Documents describe structure and semantic kinds; colours, fonts and shapes come from the host theme (D1).
 
 ---
 
-## 2. File Structure
+## 2. Files and directives
 
-2.1. A JOTL file is a **single-file component**. Each file defines exactly one component by default, exported as the default.
+2.1. A JOTL document is a UTF-8 `.jot` file made of **directives**. A directive starts with `>>` at the start of a line.
 
-2.2. A JOTL file consists of one or more **directives**, each opened with `>>` and closed with `<<`.
+2.2. Directives in v0.5:
 
-2.3. Standard directives:
-- `>> meta` — document metadata
-- `>> style` — styles (inline or via `ref`)
-- `>> import` — import components or libraries
-- `>> export` — named sub-component exports
-- `>> document` — the markup tree
-- `>> script` — reactive state and handler logic
+| Directive | Form | Purpose |
+|---|---|---|
+| `>> meta [attrs]` | attributes only | Document metadata (`title`, `description`, any other key). May appear more than once; later keys win. |
+| `>> style [attrs]` / `>> style [attrs]: { … }` | attributes, optional brace body | CSS for web targets. Kept in the IR as web-only data (D1). |
+| `>> config:` … `<<` | body | File-level configuration (§16). At most one. |
+| `>> document:` … `<<` | body | The content tree. Exactly one. |
 
-2.4. Conventional order: `meta`, `import`, `style`, `document`, `script`.
+2.3. `>> script`, `>> import`, `>> export`, `>> component` and `>> props` are reserved. The v0.5 front-end reports them as `unsupported-directive` (D12). Any other name is `unknown-directive`.
 
-2.5. Directives follow the same `:` rule as block elements (§4.2). Directives with body content use `:`; directives with only attributes terminate at end-of-line without a closer:
+2.4. A directive with a body ends with `<<` or `<< name` on its own line (`<< document`, `<< config`). A directive with only attributes ends at the end of its attribute list; it takes no closer.
 
-```
->> meta [title="Page"]                          % attrs only, no body, no closer
->> style [type="css" ref="main.css"]            % attrs only, no body, no closer
->> import [from="./button.jot"]: Button        % content after attrs
->> style [type="css"]: { .foo {} } <<           % inline CSS body
->> document:                                    % multi-line markup body
-  ...
+2.5. A `>> style` brace body runs from `{` to the matching `}`, may span lines, and may be followed by `<<` or `<< style`.
+
+2.6. Nothing but directives, blank lines and comments may appear at the top level (`unexpected-content`).
+
+2.7. Conventional order: `meta`, `config`, `style`, `document`.
+
+```jotl
+>> meta [title="Lumen" description="Everyday goods"]
+>> config:
+  breakpoints {
+    tablet: 700px
+    desktop: 1100px
+  }
+<<
+>> document:
+  > heading.1: Hello, world <
 << document
 ```
 
-2.6. Only one `>> document` directive per file.
+---
+
+## 3. Lexical rules
+
+3.1. **Lines and indentation.** The grammar is line-oriented: openers, closers, items and fences are recognised at the start of a line (after indentation). Indentation is not significant but is conventional (two spaces per level).
+
+3.2. **Comments** (D17). `%` starts a comment that runs to the end of the line when it appears:
+- as the first non-blank character of a line;
+- as the first non-blank character of the content after a `:`;
+- after an attribute list, a closer, or a void element;
+- anywhere inside an attribute list, outside strings.
+
+Inside running text `%` is literal: `> text: 50% off today <` is plain text. `%{ … %}` is a block comment, allowed in the same positions, may span lines, and does not nest. `\%` is always a literal `%`.
+
+3.3. **Escapes in content.** `\` followed by any ASCII punctuation character produces that character literally (`\*`, `\_`, `` \` ``, `\&`, `\@`, `\$`, `\{`, `\#`, `\<`, `\>`, `\%`, `\-`, `\\`, …). Before any other character the backslash is literal.
+
+3.4. **Strings** (D26). `"…"` or `'…'`. Either may contain the other quote unescaped. Inside an attribute list a string may span lines; newlines are kept. Escapes: `\"`, `\'`, `\\`, `\n`, `\t`, `\uXXXX`, and `\` before punctuation. An unterminated string is `unclosed-string`.
 
 ---
 
-## 3. Sigil Reference
+## 4. Block elements
 
-| Sigil | Meaning | Context |
-|-------|---------|---------|
-| `>>` ... `<<` | Directive open/close | Top level only |
-| `>` ... `<` | Block element open/close | Inside `>> document` |
-| `/>` ... `</` | Inline element open/close | Inside block content |
-| `!>` | Void element (no body, no closer) | Block context only |
-| `:` | Content delimiter | After tag declaration |
-| `[` ... `]` | Attribute list | Following tag name |
-| `{` ... `}` | Expression wrapper / script code block | Content positions; inside `>> script` |
-| `"..."` `'...'` | String literals | Attribute values, script strings |
-| `&name` | Variable reference | Content and attribute values |
-| `@name` | Handler / function reference | Attribute values, expressions |
-| `$name` | Iterator reference | Inside `~ for` loop bodies |
-| `~` | Control flow prefix | Start of line in markup |
-| `~<` | Control flow close | End of `~ for` or `~ if` block |
-| `-` | Sibling item marker | Inside container blocks |
-| `#'text'[...]` | Link shorthand | Inline content |
-| `**text**` | Bold | Inline content |
-| `_text_` | Italic | Inline content |
-| `` `text` `` | Inline code | Inline content |
-| ` ``` ` ... ` ``` ` | Fenced code block | Block content |
-| `.variant` | Tag variant selector | After tag name |
-| `^(breakpoint)=value` | Responsive attribute override | Inside attribute lists |
-| `? :` | Inline ternary | Content and attribute values |
-| `%` | Line comment | Anywhere except inside strings |
-| `%{` ... `%}` | Block comment | Anywhere except inside strings |
-| `\` | Escape character | Before any sigil |
+4.1. A block element opens with `>`, a tag name, at most one variant (§11), an optional attribute list (§12) and a mandatory `:`.
 
-**Reserved for future use:** `|>` ... `<|` — protected from casual reuse, likely for tables or other 2D structural layouts.
-
-### 3.1. The Three Reference Sigils
-
-- **`&name`** — variable from `>> script`. Holds a value. Reactive.
-- **`@name`** — handler (function) from `>> script`. Passed by reference or invoked with args.
-- **`$name`** — iterator from a `~ for` loop. Scoped to the loop body.
-
-Sigils are not interchangeable. Using the wrong one is a compile error.
-
-### 3.2. The Structural Sigils
-
-- `>>` `<<` — directives (document-scope, rare)
-- `>` `<` — block elements (multi-line, common)
-- `/>` `</` — inline elements (single-line, common)
-- `!>` — void elements (no body, no closer, block context)
-
----
-
-## 4. Block Elements
-
-4.1. A block element: `> tagname [attrs]: content` or `> tagname [attrs]:` with content on following lines.
-
-4.2. **The `:` delimiter is mandatory when content follows.** Empty blocks still use `:` and close with `<` on the next line.
-
-4.3. Closer is `<`, optionally with the tag name: `< tagname`. Named closers are recommended for blocks longer than ~10 lines.
-
-4.4. Block elements contain block elements, inline elements, void elements, text content, or any combination.
-
-4.5. **Empty blocks** use the two-line form:
-
-```
-> empty_placeholder:
-<
-```
-
-There is no single-line self-closing form for blocks. For truly bodyless elements (images, fields), use void elements (§6).
-
-4.6. An opening `>` without `:` is a parse error.
-
-4.7. Standard block vocabulary:
-- Structural: `section`, `nav`, `header`, `footer`, `aside`, `main`, `article`
-- Content: `heading`, `text`, `list`, `table`, `form`, `button`, `link`, `code`
-- Layout: `stack`, `row`, `grid`, `group`, `card`, `block`
-- Dynamic: `row` (in tables), `columns`
-
-4.8. Unknown tag names compile to web components (`<jotl-tagname>`) unless imported.
-
-4.9. **Examples:**
-
-```
-> heading.1: Hello, world <                    % single-line content
-
-> section [id="hero"]:                         % multi-line content
+```jotl
+> section [id="hero"]:
   > heading.1: Welcome <
 <
-
-> empty_placeholder:                           % empty block
-<
 ```
 
----
+4.2. **Closers.** A block closes with `<` on its own line, optionally followed by the tag name and variant: `< section`, `< grid.fixed`, `< grid` (D13). A named closer that does not match the innermost open block is `mismatched-closer`. Named closers are recommended for blocks longer than about ten lines.
 
-## 5. Inline Elements
+4.3. **Single-line form.** Content may follow the `:` on the same line and end with whitespace and `<`:
 
-5.1. Inline element: `/> tagname [attrs]: content </`.
-
-5.2. **The `:` delimiter is mandatory when content follows.** Empty inline elements still use the form `/> tag [attrs]: </`.
-
-5.3. Inline content does not require quotes but may use them to preserve whitespace and disable sigil parsing.
-
-5.4. Inline elements cannot span line breaks.
-
-5.5. Inline elements may be nested.
-
-5.6. **Empty inline elements** are the canonical form for inline icons, avatars, etc.:
-
-```
-/> icon [name="star"]: </
-/> avatar [user=&user]: </
+```jotl
+> heading.2: Featured <
+> placeholder-free-example: <      % an empty block on one line
 ```
 
-5.7. **Examples:**
+4.4. **Content on the opener line.** Content after `:` without a closing `<` is the first line of the block's content; the block continues on the next lines until its closer.
 
-```
-/> span [class="highlight"]: emphasize this </
-/> badge.warning: New </
-/> icon [name="star"]: </
-/> link [url="/a"]: nested /> em: text </ content </
-```
+4.5. **Trailing closer** (D21). Any content line that ends with whitespace followed by `<` closes the enclosing block. A literal trailing `<` is written `\<`. Item lines may not end this way.
 
----
+4.6. **Missing colon.** `> tag` or `> tag [attrs]` without `:` is `missing-colon`.
 
-## 6. Void Elements
+4.7. **Bare tags.** A block with no tag name — `> [attrs]:` or `> :` — is a neutral wrapper. It imposes no layout, semantics or styling; every effect comes from its attributes. It accepts the global attributes and the placement attributes of its parent. A bare tag with no attributes and exactly one child is replaced by that child in the IR.
 
-6.1. A void element: `!> tagname [attrs]`. No body, no closer.
-
-6.2. **Void elements are block-context only.** For inline "void-like" elements in prose, use the empty-content inline form (§5.6).
-
-6.3. Use void form for elements that are semantically bodyless — they carry all information through attributes.
-
-6.4. **Standard void vocabulary:**
-
-| Void tag | HTML equivalent | Notes |
-|----------|-----------------|-------|
-| `!> image` | `<img>` | `url` or `src` required |
-| `!> field` | `<label>` wrapping `<input>`/`<textarea>`/`<select>` | `type` attribute determines kind |
-| `!> break` | `<br>` | No attributes |
-| `!> spacer` | `<div class="jotl-spacer">` | `size` attribute |
-| `!> divider` | `<hr>` | |
-| `!> icon` | `<i class="icon">` | Block-level; for inline use `/> icon: </` |
-
-6.5. **User components may be used as void elements** if they have no content slots:
-
-```
-!> Avatar [user=&user size="lg"]
-!> SearchBox [placeholder="Search..."]
-```
-
-6.6. **Examples:**
-
-```
-!> image [src="/logo.svg" alt="Logo"]
-!> break
-!> field [type="email" name="email" label="Email" required]
-!> divider
-```
-
----
-
-## 7. Tag Variants
-
-7.1. Tag names may include variants introduced by `.`: `heading.1`, `button.primary`, `card.elevated`.
-
-7.2. Variants are restricted to the enumerated list defined per tag. Unknown variants produce a warning or error.
-
-7.3. Multiple variants can be stacked: `button.primary.lg`.
-
-7.4. Variants represent sub-types (the element's identity); attributes represent properties.
-
-7.5. **Standard variants:**
-
-| Tag | Variants |
-|-----|----------|
-| `heading` | `.1` through `.6` (default: `.1`) |
-| `button` | `.primary`, `.secondary`, `.ghost`, `.danger`, `.sm`, `.md`, `.lg` |
-| `card` | `.elevated`, `.bordered`, `.flat` |
-| `list` | `.bullet` (default), `.number`, `.none` |
-| `text` | `.lead`, `.body` (default), `.muted`, `.caption` |
-
-7.6. **Examples:**
-
-```
-> heading.1: Page title <
-> heading.2: Section heading <
-> button.primary.lg: Sign up <
-> list.number:
-  - First
-  - Second
-<
-```
-
----
-
-## 8. Attributes
-
-8.1. Attributes appear in `[...]` after tag name and variants: `> tag.variant [key="value"]`.
-
-8.2. Attributes are whitespace-separated. Newlines permitted for readability.
-
-8.3. Attribute values are one of:
-- **Quoted string:** `key="value"` or `key='value'`
-- **Unquoted number:** `key=4`, `key=1.5`, `key=-3`
-- **Unquoted boolean:** `key=true`, `key=false`
-- **Unquoted identifier:** `key=primary`, `key=lg`, `key=hero-gradient` — treated as a string literal
-- **Unquoted CSS length (in responsive breakpoints):** `500px`, `4rem`, `30em`
-- **Variable reference:** `key=&variable` or `key=&obj.path.to.value`
-- **Handler reference:** `key=@handler_name`
-- **Handler invocation:** `key=@handler(&arg1, &arg2)`
-- **Iterator reference (inside loops):** `key=$item.name`
-- **Bare boolean flag:** `required` (equivalent to `required=true`)
-- **Ternary:** `key=&cond ? "a" : "b"` or `key=&cond ? a : b`
-- **Expression:** `key={&count + 1}` or `key={&user.name.toUpperCase()}`
-
-Unquoted identifiers must match the pattern `[a-zA-Z_][a-zA-Z0-9_-]*`. Values containing spaces, quotes, or other special characters require quotes. Bare identifiers are string literals, never variable references — references always use `&`, `@`, or `$`.
-
-8.4. Attribute keys are lowercase with underscores or hyphens. Compiler maps to target conventions (e.g., `on_press` → `onClick` in HTML output).
-
-8.5. **Multi-line form** is standard for non-trivial attribute lists:
-
-```
-> button.primary [
-    type=submit
-    on_press=@submit_form
-    disabled=&submitting
-  ]: Sign up <
-```
-
-### 8.6. Responsive Overrides
-
-8.6.1. Layout attributes (§8.7) may specify responsive override values using the `^(breakpoint)=value` syntax. The breakpoint is a CSS length (pixels, rem, em) specifying the **minimum viewport width** at which the override applies. The base value applies below the breakpoint; overrides apply at and above (mobile-first).
-
-8.6.2. **Two binding forms** are available:
-- **Explicit:** `attr^(breakpoint)=value` — the override states which base attribute it modifies.
-- **Implicit:** `^(breakpoint)=value` — the override binds to the most recently declared base attribute in the same attribute list.
-
-The explicit form is unambiguous; the implicit form is shorthand for cases where the binding is obvious from proximity.
-
-8.6.3. **Multiple overrides** are permitted per attribute. The compiler sorts them by ascending breakpoint value and emits mobile-first media queries:
-
-```
-> grid [cols=1 ^(768px)=2 ^(1024px)=3 gap=sm ^(768px)=md]
-```
-
-This compiles to:
-```css
-.jotl-grid { --cols: 1; --gap: sm; }
-@media (min-width: 768px) {
-  .jotl-grid { --cols: 2; --gap: md; }
-}
-@media (min-width: 1024px) {
-  .jotl-grid { --cols: 3; }
-}
-```
-
-8.6.4. An implicit override with no preceding base attribute in the same list is a parse error.
-
-8.6.5. Explicit overrides do not update the "most recent base attribute" tracker. The tracker only advances when a new base attribute is declared. This means:
-
-```
-[cols=1 cols^(768px)=2 ^(1024px)=3]
-```
-
-The implicit `^(1024px)=3` still binds to `cols` because the explicit override in the middle didn't introduce a new base.
-
-8.6.6. Overrides on **style attributes** (§8.7) compile with a warning. Overrides are semantically meaningful only on layout attributes. See §8.7 for the classification.
-
-### 8.7. Layout vs Style Attributes
-
-JOTL distinguishes two categories of attributes with different semantics:
-
-**Layout attributes** describe *where* things are placed and how they behave at different viewport sizes. Responsive overrides are permitted on these.
-
-| Attribute | Meaning |
-|-----------|---------|
-| `cols` | Number of columns (grids) |
-| `rows` | Number of rows (grids) |
-| `gap` | Spacing between children |
-| `layout` | Container direction (row, column, flow) |
-| `align` | Cross-axis alignment |
-| `justify` | Main-axis alignment |
-| `size` | Element dimensions |
-| `order` | Position within parent |
-| `visible` | Whether element renders |
-| `wrap` | Whether items wrap |
-| `grow` | Flex-grow behavior |
-| `shrink` | Flex-shrink behavior |
-| `pad` | Internal padding |
-| `margin` | External margin |
-
-**Style attributes** describe *what things look like* and do not depend on viewport. Responsive overrides on style attributes are allowed syntactically but compile with a warning.
-
-| Attribute | Meaning |
-|-----------|---------|
-| `color` | Text or accent color |
-| `background` | Background color or image |
-| `radius` | Corner roundness |
-| `shadow` | Drop shadow |
-| `font` | Font family |
-| `weight` | Font weight |
-| `opacity` | Transparency |
-| `texture` | Surface texture |
-| `border` | Border specification |
-| `variant` | Semantic sub-type |
-
-**Universal attributes** apply to both categories and are not classified: `id`, `key`, `name`, `type`, `style`, `class`, and all event handlers (`on_press`, `on_submit`, etc.).
-
-The `style` attribute is special: it invokes a named design-system pattern (a CSS class in HTML output). Responsive overrides on `style` are permitted but are treated as theme-scoped rather than viewport-scoped.
-
----
-
-## 9. Variables and Interpolation
-
-9.1. `&name` references a variable from `>> script`.
-
-9.2. In content position, `&name` renders the value. In attribute position, it passes the value.
-
-9.3. Property access: `&user.profile.name`. Array indexing only inside expressions: `&items[0]`.
-
-9.4. Literal `&`: escape with `\&`.
-
-9.5. **Expression wrapper `{...}`** for computed values:
-
-```
-> text:
-  Hello, &user.name. You have &task_count tasks.
-  {&task_count == 0 ? "Get started!" : "Keep going!"}
-  Total: {@format_currency(&cart.total)}
-<
-```
-
-9.6. Expressions use JS/TS syntax with `&`, `@`, `$` as reference prefixes.
-
-9.7. `let` declarations are reactive; `const` declarations are not.
-
----
-
-## 10. Handlers and Events
-
-10.1. `@name` references a handler from `>> script`.
-
-10.2. Event attributes use `on_event` naming: `on_press`, `on_submit`, `on_change`, etc.
-
-10.3. By reference: `on_press=@handle_click`.
-
-10.4. With pre-bound args: `on_press=@delete_item(&item.id)`.
-
-10.5. Handler definition:
-
-```
-handle_click (event) { /* ... */ }
-handle_delete (id, event) { /* ... */ }
-```
-
-10.6. Inside script, references use no sigil. Sigils are for the markup-to-script boundary only.
-
----
-
-## 11. Control Flow
-
-11.1. Control flow prefixed with `~`. Forms: `~ for`, `~ if`, `~ else`, `~ else if`.
-
-11.2. **Loop:**
-
-```
-~ for (&items as $item)
-  > row [key=$item.id]:
-    - $item.name
+```jotl
+> stack:
+  !> image [src="hero.jpg" alt="Shelf of ceramics"]
+  > [pin=bottom-left pad=lg]:
+    > heading.1: Welcome <
   <
-~<
+<
 ```
 
-11.3. Loop closes with `~<`.
+4.8. **Void tags as blocks.** A void tag written as a block (`> image [...]: <`) is `wrong-flavor` (D4).
 
-11.4. Iterator bindings use `$`. Declared in `as $name`. Scoped to loop body.
+---
 
-11.5. Index bind: `~ for (&items as $item, $index)`.
+## 5. Inline elements
 
-11.6. **Conditional:**
+5.1. An inline element is `/> tag[.variant] [attrs]: content </`, written inside content. It cannot span lines. Inline elements may nest.
 
-```
-~ if (&user.is_admin)
-  > section: Admin <
-~ else if (&user.is_member)
-  > section: Member <
-~ else
-  > section: Public <
-~<
+5.2. The `:` is mandatory. An empty inline element is `/> tag [attrs]: </` and is the canonical form for inline icons and avatars.
+
+```jotl
+> text: Ships tomorrow /> badge.success: In stock </ <
+> button.primary: /> icon [name=cart]: </ Add to cart <
 ```
 
-11.7. **Inline ternary:** `&cond ? a : b` for single-value conditionals.
+5.3. An inline opener without its `</` on the same line is `unclosed-inline`. A stray `</` is `unexpected-closer`.
 
 ---
 
-## 12. The `-` Sibling Marker
+## 6. Void elements
 
-12.1. `-` prefixes a sibling item in a container block. Rendering depends on container.
+6.1. A void element is `!> tag[.variant] [attrs]` on its own line. It has no content and no closer. Only a comment may follow it.
 
-12.2. `-` must be followed by a space before content.
+6.2. Void elements appear only where block children are allowed. In running text use the empty inline form (`/> icon [name=star]: </`).
 
-12.3. Items may contain any content.
-
-12.4. Using `-` in a container that doesn't support it is a parse error.
-
----
-
-## 13. Strings and Escaping
-
-13.1. Strings use `"..."` or `'...'`. Either may contain the other without escaping.
-
-13.2. Escape sequences: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\&`, `\@`, `\$`, `\uXXXX`.
-
-13.3. Multi-line strings: backticks `` `...` `` in attributes or script.
-
-13.4. `\` before any sigil treats it as literal.
-
----
-
-## 14. Comments
-
-14.1. Line comments: `%` to end-of-line.
-
-14.2. Block comments: `%{ ... %}`, no nesting.
-
-14.3. Allowed anywhere whitespace is allowed.
-
-14.4. Stripped at compile time.
-
----
-
-## 15. Markdown-Style Inline Sigils
-
-15.1. `**text**` → `/> strong: text </`
-
-15.2. `_text_` → `/> em: text </`. Literal underscore: `\_`.
-
-15.3. `` `text` `` → `/> code: text </`
-
-15.4. Triple backticks open/close fenced code blocks with optional language: ` ```typescript `.
-
-15.5. Markdown sigils do not nest. `**bold _italic_ more**` treats `_italic_` as literal.
-
-15.6. Markdown sigils parse only in content positions, not in attributes or strings.
-
-15.7. Interpolation (`&name`, `{...}`) is permitted inside Markdown sigils but mixed-heavy usage is a style smell.
-
----
-
-## 16. Links
-
-16.1. Link shorthand: `#'text'[url="..."]`.
-
-16.2. Either `'...'` or `"..."` bounds the text.
-
-16.3. Whitespace between closing quote and `[` is optional, must not span line break.
-
-16.4. Link attributes: `url` (required), `title`, `target`, `rel`.
-
-16.5. Icon-only links: use the inline form `/> link [url="..."]: /> icon [name="home"]: </ </`.
-
-16.6. Link text may contain references and expressions:
-
-```
-#'Welcome back, &user.first_name'[url="/profile"]
-#'{&unread_count} unread messages'[url="/inbox"]
+```jotl
+!> image [src="/tote.jpg" alt="Canvas tote" ratio=1]
+!> divider
+!> field [type=email name="email" label="Email" required]
 ```
 
 ---
 
-## 17. Imports and Exports
+## 7. Items
 
-17.1. Imports use `>> import`:
+7.1. Inside `list`, `links`, `headers` and `entry`, each item is a line starting with `- ` followed by inline content (D23). Items are single-line.
 
-```
->> import [from="./components/button.jot"]: Button
->> import [from="./lib/utils"]: { format_date }
->> import [from="@std/format"]: * as fmt
-```
+7.2. An item anywhere else is `item-not-allowed`. Any other child of an item container is `invalid-child`.
 
-17.2. Three forms: default, named (in braces), namespace (star-as).
-
-17.3. Paths: `./` relative, `@std/` standard library, `@package/` registry (TBD).
-
-17.4. Default export is the component defined by `>> document`. Named from filename (PascalCased).
-
-17.5. Additional exports:
-
-```
->> export: { SmallButton, IconButton }
-```
-
-17.6. **Imported components can be used in any position:**
-
-```
-> Card [style="profile"]:              % block position
-  /> Avatar [user=&user]: </            % inline position
-  !> SearchBox [placeholder="..."]     % void position
-< Card
+```jotl
+> list.number:
+  - Choose a size
+  - Add to cart
+  - Check out
+<
 ```
 
 ---
 
-## 18. The Script Section
+## 8. Fenced code
 
-18.1. `>> script` contains state and handlers. `type` attribute specifies language (default `typescript`).
+8.1. A line starting with ```` ``` ```` opens a fenced code block, optionally followed by a language name; the next line that is exactly ```` ``` ```` (after indentation) closes it. Everything between is kept verbatim, with the fence's indentation removed. Comments, sigils and escapes are not processed inside.
 
-18.2. Script has access to: same-section declarations, imports, props (TBD).
+8.2. A fence produces a `codeblock` element. `codeblock` cannot be written as a tag (D16). An unterminated fence is `unclosed-fence`.
 
-18.3. `let` is reactive; `const` is not.
+---
 
-18.4. Top-level functions are handlers (referenced via `@name` in markup).
+## 9. Text content
 
-18.5. **Inside script, no sigils:**
+9.1. **Paragraph text.** Content lines of one element are joined with a single space, and whitespace runs collapse (D19). Text lines placed directly in a block container (§13.1) form an implicit paragraph, equivalent to a `text` element.
 
+9.2. **Markdown sigils.**
+
+| Sigil | Equivalent |
+|---|---|
+| `**text**` | `/> strong: text </` |
+| `_text_` | `/> em: text </` |
+| `` `text` `` | `/> code: text </` |
+
+`**` and `_` open only before a non-space character and close only after one; `_` must also not touch a letter or digit on its outer side, so `snake_case_name` is plain text. Sigils do not nest inside each other (`**bold _not italic_**` keeps the underscores). References are allowed inside `**` and `_`, not inside backticks.
+
+9.3. **Link shorthand.** `#'text'[url="…"]` or `#"text"[url="…"]` is an inline link. Whitespace between the closing quote and `[` is allowed. Attributes: `url` (required), `title`. The text may contain references.
+
+9.4. **References** (D22). In content and attribute values:
+
+| Form | Meaning |
+|---|---|
+| `&path` | value from the data context (`&user.name`, `&cart.items`) |
+| `$path` | loop item (`$product.price`) |
+| `@name` / `@name(args)` | action reference |
+| `{expression}` | computed value |
+
+A path is `name(.name)*` where a name is `[a-zA-Z_][a-zA-Z0-9_]*`. A sigil must not follow a letter, digit or `_` and must be followed by a letter or `_` (D19), so `R&D`, `ada@example.com` and `$48` are plain text. In v0.5 references are parsed and carried unresolved (§17).
+
+9.5. **Structural sigils in text.** Text that begins with `>`, `!>`, `>>` or `<<` (for example after a single-line opener's colon) is `structural-in-text`; escape the sigil to mean it literally.
+
+---
+
+## 10. Content models
+
+Every tag has one content model (D20):
+
+| Model | Holds | Tags |
+|---|---|---|
+| **inline** | text, inline elements, Markdown, references | `heading`, `text`, `button`, `brand`, inline-only tags |
+| **block** | block, void and fenced children, and text lines (as paragraphs) | semantic containers, `flex`, `grid`, `stack`, `carousel`, `card`, `link`, `form`, `table`, bare tags |
+| **items** | `-` items only | `list`, `links`, `headers`, `entry` |
+| **none** | nothing | void tags |
+
+A block or void element inside an inline-model tag is `block-in-inline`.
+
+---
+
+## 11. Variants
+
+11.1. A variant follows the tag name after a dot: `heading.2`, `button.primary`, `grid.flow`.
+
+11.2. A tag takes **at most one** variant (D6). `button.primary.lg` is `too-many-variants`; write `> button.primary [size=lg]:`.
+
+11.3. Each tag lists its variants and its default (D27). The default applies when no variant is written. An unlisted variant is `unknown-variant`.
+
+---
+
+## 12. Attributes
+
+12.1. **Syntax.** An attribute list is `[ … ]` after the tag and variant. Entries are separated by whitespace, including newlines. Each entry is one of:
+- `key=value`
+- `key` alone, meaning `key=true`
+- `key^bp=value`, a responsive override (§12.5)
+
+12.2. **Keys.** A key is a name, or a namespace and a name joined by a dot (§12.4). A name is `[a-zA-Z_][a-zA-Z0-9_-]*`. Repeating a key, or a key and breakpoint pair, is `duplicate-attribute`.
+
+12.3. **Values.**
+
+| Kind | Examples |
+|---|---|
+| string | `"Canvas tote"`, `'It''s'` (quoted; required for spaces and punctuation) |
+| number | `3`, `29.99`, `-1` |
+| boolean | `true`, `false`, or the bare key |
+| identifier | `row`, `primary`, `top-left` — a string literal, never a reference |
+| length | `16px`, `1.5rem` (1 rem = 16 px) |
+| duration | `5s`, `300ms` |
+| range | `2->4`, `250px->400px` |
+| reference | `&user.name`, `$product.id` |
+| action | `@addToCart`, `@addToCart($product.id, 1)` |
+| expression | `{&count + 1}` |
+
+Any other unquoted text is `invalid-value` with the hint to quote it. Whether a value fits an attribute (`gap=banana`) is checked against the tag's vocabulary (§13).
+
+12.4. **Namespaces.** `data.*` (custom metadata; any name; string, number or boolean), `on.*` (events; value is an action), `aria.*` (accessibility: `label`, `role`, `pressed`, `live`, `hidden`, `expanded`). An unknown `on.*` or `aria.*` name is `unknown-attribute`.
+
+12.5. **Responsive overrides** (D5). `key^bp=value` overrides `key` from the breakpoint upward (mobile-first). `bp` is a configured breakpoint name (§16) or a pixel length (`768px`). The override needs no base value; without one the tag's default applies below the breakpoint.
+
+```jotl
+> grid.flow [cols=1 cols^tablet=2 cols^desktop=4 gap=sm gap^desktop=md]:
 ```
->> script [type="typescript"]: {
-  let count = 0
-  
-  increment () {
-    count = count + 1    % plain reference, no sigil
+
+- Implicit overrides (`^768px=2`) and parenthesised breakpoints (`^(768px)`) are `legacy-syntax`.
+- An unknown name is `unknown-breakpoint`; there is no built-in `mobile` (the base value is the mobile value).
+- Overrides are not allowed on `id`, `key`, `name`, `type`, `url`, `bind`, `on.*`, `data.*` or `aria.*` (`not-responsive`).
+
+12.6. **Global attributes** (D28). Every element accepts `id`, `key`, `class` (web-only), `data.*`, `aria.*` and `on.press`. A child also accepts its parent's placement attributes:
+
+| Parent | Child attributes |
+|---|---|
+| `grid.fixed` | `col`, `row`, `area`, `span` |
+| `grid.flow` | `span` (`place` is not yet supported, D8) |
+| `flex` | `grow` |
+| `stack` | `pin` |
+
+12.7. **Spacing values.** Attributes of kind *space* take a token or a length. Tokens: `none` (0), `xs` (4), `sm` (8), `md` (16), `lg` (24), `xl` (32), `xxl` (48) logical pixels by default; the host theme may rescale them.
+
+---
+
+## 13. Tag vocabulary
+
+Attributes listed per tag are in addition to the global ones (§12.6). "Required" attributes must be present.
+
+### 13.1 Semantic containers — model **block**, vertical flow (§14.1)
+
+| Tag | Purpose | Attributes |
+|---|---|---|
+| `section`, `article`, `aside`, `header`, `footer`, `main` | semantic regions | `gap`, `pad`, `align` |
+| `nav` | navigation region; usually holds `brand` and `links` | `gap`, `pad`, `align` |
+| `brand` | brand mark inside `nav` (model **inline**) | — |
+| `links` | navigation links (model **items**) | `gap` |
+
+`align` on a container: `start`, `center`, `end`, `stretch` (cross-axis; default `stretch`).
+
+### 13.2 Content
+
+| Tag | Model | Variants (default first) | Attributes |
+|---|---|---|---|
+| `heading` | inline | `1` … `6` | `align` (`start`/`center`/`end`) |
+| `text` | inline | `body`, `lead`, `muted`, `caption` | `align` |
+| `list` | items | `bullet`, `number`, `none` | `gap` |
+| `codeblock` | — | — | produced by fences only (§8) |
+
+### 13.3 Layout — model **block** (§14, §15)
+
+| Tag | Variants | Attributes |
+|---|---|---|
+| `flex` | — | `dir` (`col`/`row`, default `col`), `gap`, `justify` (`start`/`center`/`end`/`between`/`around`/`evenly`), `align` (`start`/`center`/`end`/`stretch`), `wrap` (boolean), `pad` |
+| `grid` | `fixed`, `flow` | see §15 |
+| `stack` | — | `align` (positions, D9), `pad` |
+| `carousel` | (default: free scroll), `snap`, `slideshow`, `paged` | `gap`, `auto`, `interval`, `controls`, `indicators`, `loop`, `item-width` |
+
+### 13.4 Interactive
+
+| Tag | Model | Variants | Attributes |
+|---|---|---|---|
+| `button` | inline | `secondary`, `primary`, `ghost`, `danger` | `size` (`sm`/`md`/`lg`), `type` (`button`/`submit`/`reset`), `disabled` |
+| `link` | block | — | `url` (required), `title` |
+| `form` | block | — | `gap`, `on.submit` |
+| `field` | none (void) | — | `type`, `name`, `label`, `placeholder`, `value`, `required`, `disabled`, `readonly`, `rows`, `min`, `max`, `step`, `pattern`, `help`, `options`, `bind`, `on.change`, `on.input`, `on.focus`, `on.blur` |
+
+`field` types (D24): `text` (default), `email`, `password`, `number`, `date`, `checkbox`, `radio`, `textarea`, `select`, `search`, `tel`, `url`. `select` takes `options="Small | Medium | Large"`. `bind` must be a `&` reference.
+
+A `button` with `type=submit` inside a `form` triggers the form's `on.submit`.
+
+### 13.5 Grouping
+
+| Tag | Model | Variants | Attributes |
+|---|---|---|---|
+| `card` | block | `elevated`, `bordered`, `flat` | `gap`, `pad`, `align` |
+| bare tag | block | — | `gap`, `pad`, `align` |
+
+### 13.6 Tables (D7)
+
+| Tag | Model | Notes |
+|---|---|---|
+| `table` | block | children: at most one `headers` (first), then `entry` rows |
+| `headers` | items | header cells |
+| `entry` | items | data cells; same count as `headers` |
+
+### 13.7 Media and small elements
+
+| Tag | Forms | Variants | Attributes |
+|---|---|---|---|
+| `image` | void | — | `src` (required; `url` is an alias), `alt`, `ratio` (number or `"W:H"`), `fit` (`cover`/`contain`/`fill`), `width`, `height` |
+| `icon` | void, inline | — | `name` (required), `size` |
+| `avatar` | void, inline | — | `src`, `name` (initials fallback), `size` |
+| `badge` | inline | `neutral`, `info`, `success`, `warning`, `danger` | — |
+| `time` | inline | — | `value` (ISO 8601) |
+| `break` | void, inline | — | — |
+| `divider` | void | — | — |
+| `spacer` | void | — | `size` (space value) |
+
+### 13.8 Inline-only tags
+
+| Tag | Equivalent | Attributes |
+|---|---|---|
+| `strong` | `**…**` | — |
+| `em` | `_…_` | — |
+| `code` | `` `…` `` | — |
+| `span` | neutral inline wrapper | — |
+| `link` (inline) | `#'…'[url]` | `url` (required), `title` |
+
+### 13.9 Not in v0.5
+
+- `video`, `audio`, `details`, `summary`, `dialog` are TBD in the draft: `not-yet-specified`.
+- Lowercase unknown tags: `unknown-tag` (D11).
+- Capitalized tags (components, §19): `component-unsupported`.
+- v0.4 tags `group`, `row`, `columns`, `block`, `stack` (the v0.4 vertical meaning changed): `group`, `row`, `columns` and `block` are `legacy-syntax` with the replacement; `stack` is valid with its v0.5 meaning (§14.3).
+
+---
+
+## 14. Layout system
+
+14.1. **Default flow.** Semantic containers, `card`, `form`, `link` and bare tags stack their children vertically. Semantic containers, `card` and `form` use the theme's flow gap unless `gap` is set; bare tags use no gap.
+
+14.2. **`flex`.** One-dimensional layout. `dir=col` (default) or `dir=row`. `justify` distributes along the main axis; `align` aligns on the cross axis; `wrap` lets a row wrap. A child's `grow=N` gives it N shares of the free main-axis space.
+
+```jotl
+> flex [dir=col dir^desktop=row gap=md align=center]:
+  > heading.2: Spring collection <
+  > button.primary [on.press=@shopSpring]: Shop now <
+<
+```
+
+14.3. **`stack`.** Children overlap on the z-axis, first child at the back. `align` on the stack positions children; a child's `pin` overrides it, and `pin=fill` stretches the child over the stack. The stack is as large as its children without `pin` (D9).
+
+14.4. **`carousel`.** Horizontally scrollable children (D10).
+
+| Variant | Behaviour |
+|---|---|
+| (none) | free horizontal scroll |
+| `snap` | scroll snaps to the start of each item |
+| `slideshow` | one item at the full width; controls, swipes, indicators or `auto` advance it |
+| `paged` | scrolls a full page of items at a time |
+
+Items size to their content up to 85 % of the carousel width, or exactly `item-width`; every item takes the height of the tallest. `auto` advances every `interval` (default `5s`); `loop` wraps at the end; `controls` shows previous and next buttons; `indicators` shows position dots.
+
+---
+
+## 15. Grid system
+
+### 15.1 `grid.fixed` (the default for `grid`)
+
+Attributes: `cols`, `rows`, `areas`, `gap`, `gap-row`, `gap-col`, `fill`, `pad`.
+
+**Tracks.** `cols` and `rows` take a track list, tracks separated by `|`, or an integer `N` meaning `flex..N`:
+
+| Track | Behaviour |
+|---|---|
+| `fixed SIZE` | exactly SIZE |
+| `fixed MIN->MAX` | MAX when space allows, shrinking toward MIN before anything overflows; never larger than MAX (D8a) |
+| `flex` | a share of the remaining space; content larger than the track scrolls (D8b) |
+| `flex N` | N shares of the remaining space |
+| `flex MIN->MAX` | a share of the remaining space, kept between MIN and MAX |
+| `auto` | the size of its content |
+| `auto max SIZE` | the size of its content, at most SIZE |
+
+`..N` after any track repeats it N times: `fixed 120px..5`, `flex..3`, `fixed 100px->500px..5`. Sizes are pixel lengths or rem. Missing `cols` means one `flex` column; rows not listed are `auto` (D8h).
+
+**Areas.** `areas` is a multi-line string, one line per row, cells separated by spaces. `.` is an empty cell. Each name must cover a rectangle; the number of lines must match `rows` and the number of cells must match `cols` when those are given; otherwise missing tracks default to `auto` rows and `flex` columns (D8f).
+
+```jotl
+> grid.fixed [
+    cols="fixed 250px | flex"
+    rows="fixed 60px | flex | fixed 80px"
+    areas="
+      nav header
+      nav main
+      nav footer
+    "
+    fill=viewport
+  ]:
+  > nav [area=nav]: … <
+  > header [area=header]: … <
+  > main [area=main]: … <
+  > footer [area=footer]: … <
+< grid.fixed
+```
+
+**Placement** on children: `col=N`, `col=N->M`, `row=N`, `row=N->M` (1-based, inclusive: `col=2->4` covers columns 2, 3 and 4), `area=NAME`, `span=N` (columns from the automatic position) or `span=full`. Children without placement fill the next free cells row by row. A placement outside the declared columns is `placement-out-of-range`; an `area` not in `areas` is `unknown-area`.
+
+### 15.2 `grid.flow`
+
+Items flow in source order and wrap into rows. Attributes: `cols`, `rows`, `gap`, `gap-row`, `gap-col`, `fill`, `pad`.
+
+| `cols` | Meaning |
+|---|---|
+| `"fit SIZE"` | as many items at least SIZE wide as fit; items stretch to fill the row |
+| `"fit MIN->MAX"` | as above, items at most MAX wide; spare space stays at the end (D8g) |
+| `"fit SIZE max N"` | as many as fit, at most N per row |
+| `N` | at most N per row, fewer when items would be narrower than the theme minimum (160 px) (D8c) |
+| `"N MIN"` | at most N per row, fewer when items would be narrower than MIN |
+
+`rows` optionally fixes item height: `"fixed SIZE"` or `auto` (default). Items in one row share the height of the tallest. Children accept `span=N` and `span=full`; `place` is not yet supported (D8e).
+
+### 15.3 Container size and spacing
+
+`fill` sets the grid's height (D8d): `viewport`, `parent`, `SIZE`, `MIN->MAX`, or `"SIZE max"`. `gap` sets both gaps; `gap-row` and `gap-col` override one axis. Both grid variants cannot be mixed in one grid; nest them instead.
+
+---
+
+## 16. Configuration
+
+16.1. `>> config:` holds sections of `key: value` pairs in braces. v0.5 defines one section:
+
+```jotl
+>> config:
+  breakpoints {
+    tablet: 768px
+    desktop: 1200px
+    wide: 1600px
   }
-}
 <<
-
->> document:
-  > text: Current: &count <
-  > button.primary [on_press=@increment]: Add one <
-<<
 ```
 
-18.6. Lifecycle hooks (`on_mount`, `on_destroy`) TBD.
+16.2. **Breakpoints** are mobile-first thresholds in pixels. A name applies from its threshold upward until a larger breakpoint overrides it. Names follow the attribute-name pattern.
+
+16.3. **Defaults:** `tablet` 640px, `desktop` 1024px, `wide` 1440px.
+
+16.4. **Levels** (D15). Built-in defaults, then the project's `jotl.config.jot`, then the file's `>> config:`. A level that declares `breakpoints` replaces the inherited set. The CLI finds `jotl.config.jot` by walking up from the source file; it may contain only a `>> config:` directive.
+
+16.5. Unknown sections, non-pixel values and duplicate names are errors (`invalid-config`).
+
+16.6. Theme tokens, component registrations and build options are **TBD**.
 
 ---
 
-## 19. Anti-Patterns
+## 17. References and reactivity — **TBD**
 
-19.1. Deep structural nesting for styling. Use attributes and variants instead.
+v0.5 parses references (§9.4, §12.3) and carries them in the IR unresolved; the Flutter renderer shows their source text (D22). G2 will define the data context, path grammar, actions with arguments, `bind`, and the expression grammar. There is no client-side script.
 
-19.2. Tag-heavy inline content. Prefer Markdown sigils or link shorthand.
+## 18. Control flow — **TBD**
 
-19.3. Logic in markup. Complex expressions belong in script.
+The draft's direction is `~ if (&cond):` / `~ else:` / `~<`, `~ for (&items as $item):` / `~<`, and `~ async`. In v0.5 any line starting with `~` is `not-yet-supported`.
 
-19.4. Redundant closers. `< section` is useful; `< section [id="hero"]` is noise.
+## 19. Components — **TBD**
 
-19.5. Mixed-heavy Markdown sigils. Prefer explicit `/> strong ... </` when references dominate.
+Any `.jot` file importable as a component, with attributes as props. Not designed: prop declarations, slots, lifecycle, styling scope.
 
-19.6. Sigil confusion. `&`, `@`, `$` are not interchangeable.
+## 20. AI generation — **TBD**
 
-19.7. Void elements with content. If a tag needs content, use block or inline.
+Planned for G3: an "AI-safe" profile, a vocabulary reference generated from the compiler's data, diagnostics shaped for retry, and an evaluation of validity and token cost.
 
-19.8. Variants on unknown tags. Variants must be declared per tag.
+## 21. Targets
 
-19.9. Responsive overrides on style attributes. Responsive design is about *layout*, not appearance. If you're reaching for `color^(768px)=blue`, you probably want a different theme, not a responsive override.
+| Target | Input | Output | Status |
+|---|---|---|---|
+| `ir` | v0.5 | JOTL IR JSON (`spec/IR.md`) | primary |
+| `flutter-dart` | v0.5 | a Dart widget that embeds the IR and renders it with `jotl_flutter` | primary |
+| `html` | v0.4 | HTML + runtime (`spec/ELEMENT_MAPPING_HTML.md`) | legacy, frozen |
+| `solid-jotlang` | v0.4 | Solid TSX | legacy, frozen |
 
-19.10. Ambiguous implicit overrides. If an attribute list has multiple overrides interleaved with multiple base attributes, use the explicit form (`attr^(breakpoint)=value`) to remove ambiguity.
-
----
-
-## 20. Versioning
-
-20.1. This is JOTL v0.4 draft. Breaking changes permitted before v1.0.
-
-20.2. Post-1.0 breaking changes require v2.0 and a migration tool.
-
-20.3. New sigils require RFC with justification and collision analysis.
-
-20.4. `|>` / `<|` reserved; protect from casual reuse.
+Flutter widget mapping: `spec/ELEMENT_MAPPING_FLUTTER.md`.
 
 ---
 
-## 21. Open Design Questions
+## 22. Diagnostics
 
-21.1. Component props syntax.
-21.2. Slots and children.
-21.3. Lifecycle hooks API.
-21.4. Two-way binding (`bind=&variable`).
-21.5. Capability declarations for imports.
-21.6. Standard library scope.
-21.7. Style scoping (component-local vs global).
-21.8. Error handling for missing references.
-21.9. Non-HTML targets (v2+).
-21.10. Reactivity edge cases (destructuring, async mutations).
-21.11. Tables as first-class (potential use of reserved `|>` `<|`).
+22.1. Every problem is reported with a code, a severity (`error`, `warning`, `info`), a message, a 1-based start and end position, and where possible a `hint` with the fix. A document with errors produces no IR.
 
----
+22.2. Codes:
 
-## Appendix A: Syntax Highlighter Token Classes
+| Code | Meaning |
+|---|---|
+| `unexpected-content` | text outside a directive |
+| `unknown-directive` / `unsupported-directive` | directive name not in v0.5 / reserved (§2.3) |
+| `missing-document` / `duplicate-directive` | no `>> document:` / a second `document` or `config` |
+| `missing-colon` | opener without `:` |
+| `unclosed-block` / `unclosed-directive` / `unclosed-inline` / `unclosed-string` / `unclosed-attributes` / `unclosed-fence` / `unclosed-comment` | something opened is never closed |
+| `unexpected-closer` / `mismatched-closer` | closer with nothing open / naming the wrong element |
+| `structural-in-text` | text starting with a structural sigil (§9.5) |
+| `unknown-tag` / `component-unsupported` / `not-yet-specified` / `not-yet-supported` | vocabulary and feature gaps (§13.9, §17–§18) |
+| `wrong-flavor` | tag used as block, inline or void where it is not one |
+| `unknown-variant` / `too-many-variants` | §11 |
+| `unknown-attribute` / `duplicate-attribute` / `missing-attribute` / `invalid-value` | §12 |
+| `unknown-breakpoint` / `not-responsive` | §12.5 |
+| `legacy-syntax` | a v0.4 form, with the v0.5 replacement (D2) |
+| `block-in-inline` / `item-not-allowed` / `invalid-child` | content-model violations (§7, §10) |
+| `invalid-track` / `unknown-area` / `invalid-areas` / `placement-out-of-range` | grid errors (§15) |
+| `cell-count` | table row with a different number of cells from `headers` |
+| `invalid-config` | §16 |
 
-| Token class | Matches | Color family |
-|-------------|---------|--------------|
-| `directive` | `>>`, `<<` | Pink / magenta |
-| `block` | `>`, `<` | Blue |
-| `inline` | `/>`, `</` | Teal |
-| `void` | `!>` | Orange / amber |
-| `tag` | Tag names | Blue (lighter) |
-| `variant` | `.variant` | Blue (distinct shade) |
-| `attr-key` | Attribute keys | Amber |
-| `string` | Quoted strings | Green |
-| `number` | Unquoted numbers and CSS lengths | Light green |
-| `boolean` | `true`, `false` | Light blue |
-| `identifier` | Unquoted identifier values | Green (same as string) |
-| `responsive` | `^(breakpoint)=` | Coral (bright) |
-| `var` | `&name` | Purple |
-| `handler` | `@name` | Purple (lighter) |
-| `iterator` | `$name` | Orange |
-| `control` | `~` flow | Coral |
-| `list` | `-` markers | Coral (muted) |
-| `link` | Link shorthand | Red |
-| `md-bold` | `**...**` | Bold |
-| `md-italic` | `_..._` | Italic, muted |
-| `md-code` | `` `...` `` | Mono with bg |
-| `comment` | `%` / `%{...%}` | Gray, italic |
-| `content-delim` | `:` | Muted neutral |
+22.3. `jotl check FILE --json` prints the diagnostics as JSON; the exit code is 1 when any error is present.
 
 ---
 
-## Appendix B: Worked Example
+## Appendix A — changes from v0.4
 
-```
->> meta [
-  title="User Profile"
-  description="Displays a user's profile with edit controls"
-]
-
->> import [from="./components/avatar.jot"]: Avatar
->> import [from="@std/format"]: { format_date }
-
->> style [type=css]: {
-  .profile-card {
-    padding: 1.5rem;
-    border-radius: 0.5rem;
-    background: var(--surface);
-  }
-}
-<<
-
->> document:
-  > section [style=profile-card]:
-    > group [
-        layout=column ^(768px)=row
-        gap=md
-        align=center
-      ]:
-      !> Avatar [user=&user size=lg]
-      > stack:
-        > heading.2: &user.display_name <
-        > text.muted:
-          Member since #'{@format_date(&user.joined_at)}'[url="/about/membership"]
-        <
-      <
-    <
-
-    ~ if (&user.bio)
-      > text [style=body]:
-        &user.bio
-      <
-    ~<
-
-    > heading.3: Recent projects <
-    > grid [cols=1 ^(500px)=2 ^(1024px)=3 gap=md]:
-      ~ for (&user.projects as $project)
-        > card.elevated [key=$project.id]:
-          > heading.4: $project.name <
-          > text.muted:
-            {$project.task_count} tasks · updated {@format_date($project.updated_at)}
-          <
-        <
-      ~<
-    < grid
-
-    > group [layout=row gap=sm]:
-      > button.primary [
-          on_press=@start_edit
-          disabled=&is_editing
-        ]:
-        &is_editing ? "Saving…" : "Edit profile"
-      <
-      > button.ghost [on_press=@sign_out]: Sign out <
-    <
-  < section
-<< document
-
->> script [type=typescript]: {
-  let user = {
-    display_name: "",
-    bio: "",
-    joined_at: new Date(),
-    projects: []
-  }
-  let is_editing = false
-
-  start_edit () {
-    is_editing = true
-  }
-
-  sign_out () {
-    // ...
-  }
-}
-<<
-```
-
----
-
-## Appendix C: `>> component` and `>> props` (Reactive Targets)
-
-The `>> component:` and `>> props:` directives extend JOTL for compilers that
-emit reactive UI frameworks (currently `solid-jotlang`). The standalone
-HTML compiler ignores them (no-op), so a `.jot` file can be authored once and
-consumed by either pipeline.
-
-### C.1 `>> component Name:`
-
-A `>> component:` directive is a **meta-wrapper**. Unlike other directives, its
-body contains *other directives* — typically a `>> props:` block, a
-`>> script:` block, an optional `>> style:` block, and a `>> document:` block.
-
-```
->> component Counter:
-  >> props: {
-    initial: number
-  }
-
-  >> script [type=typescript]: {
-    let count = signal(props.initial)
-
-    increment () {
-      count = count() + 1
-    }
-  }
-  <<
-
-  >> document:
-    > heading.1: Counter <
-    > text: Clicks: &count <
-    > button [on_press=@increment]: Add <
-  << document
-<< component
-```
-
-C.1.1. The component name **must** be a valid identifier and is conventionally
-       PascalCase. It becomes the exported symbol from the compiled module.
-
-C.1.2. A file may contain any number of `>> component:` blocks. Each is emitted
-       as a separate exported component.
-
-C.1.3. A file with no `>> component:` blocks but a top-level `>> document:` is
-       treated by reactive compilers as a single implicit component named
-       `Default`.
-
-C.1.4. Mixing top-level `>> document:` with one or more `>> component:` blocks
-       in the same file is an error.
-
-C.1.5. A nested `>> script:` runs once per component instance. A top-level
-       `>> script:` (outside any component) runs once at module scope and is
-       shared by every component in the file.
-
-C.1.6. A nested `>> style:` is emitted in scope only for the surrounding
-       component (when the target supports scoped styles); a top-level
-       `>> style:` is treated as a global stylesheet.
-
-### C.2 `>> props:`
-
-The `>> props:` directive captures the public interface of a component using
-TypeScript-like syntax. Its body is opaque to the JOTL parser and is forwarded
-verbatim to the target compiler, which may emit `interface` declarations,
-JSDoc `@typedef`s, runtime validators, or whatever its host language requires.
-
-```
->> props: {
-  initial?: number
-  label: string
-  on_change?: (value: number) => void
-}
-```
-
-C.2.1. `>> props:` is only meaningful inside a `>> component:` block.
-
-C.2.2. Field names are conventionally `snake_case` to match JOTL attribute
-       naming, but any valid TypeScript property name is accepted.
-
-C.2.3. Inside the surrounding `>> script:`, props are addressed as
-       `props.field_name`. Inside markup, they are addressed with the standard
-       reference sigil — `&props.field_name` — or interpolated as
-       `{props.field_name}`.
-
-### C.3 Reactivity primitives (target-specific)
-
-Reactive compilers may define a small set of script-level primitives that are
-rewritten into the host framework's reactivity API. The current set used by
-`solid-jotlang` is:
-
-| You write                            | Lowered to                                  |
-|--------------------------------------|---------------------------------------------|
-| `let x = signal(initial)`            | A reactive cell; reads call `x()`           |
-| `let m = memo(() => …)`              | A derived reactive value                    |
-| `let r = resource(loader)`           | An async reactive value                     |
-| `effect(() => …)`                    | A subscription that re-runs on dep change   |
-| `x = x() + 1`                        | A setter call on the underlying signal      |
-
-These primitives are conventional, not part of the core grammar — a different
-target may pick a different surface.
-
----
-
-*Draft v0.4 — subject to revision as implementation reveals edge cases.*
+- Event, data and accessibility attributes use dot namespaces: `on.press`, `data.testid`, `aria.label`.
+- Responsive overrides: explicit `attr^name=value` with configurable named breakpoints; implicit and parenthesised forms removed.
+- Layout: `flex`, `grid.fixed`, `grid.flow`, `stack` (now z-axis), `carousel`; `group`, `row` (layout), `block` removed; bare tags added.
+- Tables: `headers` and `entry` replace `columns` and `row`; header items are plain cells.
+- One variant per tag; button size is `size=`.
+- `>> config:` and `jotl.config.jot`.
+- `%` inside running text is literal (D17); multi-line strings use ordinary quotes (D26).
+- `>> component`, `>> props`, `>> script`, `>> import` and `~` control flow are not part of v0.5; they return with G2 and §19.

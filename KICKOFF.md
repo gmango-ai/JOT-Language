@@ -1,266 +1,80 @@
-# JOTLANG Project — Claude Code Kickoff (v0.4)
+# JOTL — contributor briefing (v0.5)
 
-## What this project is
+## What JOTL is now
 
-JOTL (JOTL) is a markup language designed to replace HTML, XML, and JSON for UI and templating. It compiles to HTML (v1 target). It is a single-file component format like Svelte or Vue.
+JOTL is a markup language for user interfaces whose primary target is **Flutter**. A `.jot` file is parsed and validated by the compiler into a versioned JSON IR, and the `jotl_flutter` package renders that IR as native widgets at runtime. The main use case is generated UI: a model writes JOTL, the compiler returns structured diagnostics or IR, and a Flutter app renders it.
 
-The language spec is in `spec/RULEBOOK.md`. Read it completely before writing any code — it is the source of truth.
+The v0.4 HTML compiler and the Solid integration still work and their tests still run, but they implement the old dialect and are frozen. Do not change them.
 
-## Project goals
+## Read first
 
-- **v1 target:** HTML. Nothing else.
-- **Extensibility:** architecture must make it possible for others to add script-language targets (Python, Rust, Dart) without modifying core parsing or HTML codegen.
-- **Open source:** MIT-licensed.
+1. [`spec/RULEBOOK.md`](./spec/RULEBOOK.md) — the v0.5 language. Authoritative.
+2. [`spec/DECISIONS.md`](./spec/DECISIONS.md) — every choice made where the draft was silent or ambiguous. Cite these (Dn) in code comments and tests where they matter.
+3. [`spec/drafts/v0.5-post-session.md`](./spec/drafts/v0.5-post-session.md) — the design session's draft, kept verbatim for reference.
+4. `spec/IR.md` and `spec/ELEMENT_MAPPING_FLUTTER.md` once they exist (G1 phases 2 and 3).
 
-## ⚠️ Critical syntax rules — JOTL v0.4
+`spec/RULEBOOK-v0.4.md` and `spec/ELEMENT_MAPPING_HTML.md` describe the legacy pipeline only. Code comments in the legacy packages that cite `spec/RULEBOOK.md` mean the v0.4 file.
 
-### Four structural sigil pairs
+## Current goal: G1 — Storefront in Flutter
 
-Every structural element uses ONE of these sigils:
+Done when:
 
-```
->> directive <<          % document-scope directives: meta, style, import, script, document
-> block <                % block elements: sections, headings, text, buttons, etc.
-/> inline </             % inline elements: spans, badges, icons-in-text, emphasis
-!> void                  % void elements: images, fields, breaks — no body, no closer
-```
+1. `spec/RULEBOOK.md` is the merged v0.5 spec and open questions are recorded in `spec/DECISIONS.md`.
+2. `jotl compile examples/storefront/storefront.jot --target ir` emits IR with no diagnostics, and `jotl check --json` reports structured diagnostics for invalid input.
+3. Every code sample in draft §2–§8 is a conformance case with a committed IR snapshot or a committed diagnostic. Nothing is silently ignored.
+4. `flutter test` passes in `flutter/jotl_flutter`: every conformance IR renders at 390, 820 and 1280 px, with layout assertions for flex, grid, stack and carousel and goldens of the storefront.
+5. A demo app shows the storefront.
+6. CI runs the Node and Flutter suites on every push; the legacy suites stay green with their sources untouched.
 
-The `|>` and `<|` sigils are **reserved for future use** — do not generate them.
-
-### Mandatory content delimiter `:`
-
-Every element with content uses `:` to separate the tag declaration from the content:
+## Architecture
 
 ```
-> heading.1: Hello <                   % single-line content
-> section [id="hero"]:                 % multi-line content
-  ...
-< section
+.jot (v0.5) ─► parse (spans, recovery) ─► validate (vocabulary) ─► IR (JSON, "jotl": "0.5")
+                                                │                     ├─► jotl_flutter (runtime renderer)
+                                           diagnostics (JSON)         └─► --target flutter-dart (wrapper embedding the IR)
+legacy: .jot (v0.4) ─► packages/compiler/src/parser ─► HTML / Solid   (frozen)
 ```
 
-An opening `>` or `/>` or `>>` without `:` is a parse error (unless it has no content at all, in which case see empty elements).
+- **One front-end.** All v0.5 parsing, validation and normalisation happens once, in `packages/compiler/src/v05/`. Backends walk the IR; they never re-parse JOTL text.
+- **The IR is fully resolved.** Inline content is spans, grid tracks and placements are structured, lengths are pixels, durations are milliseconds, defaults are applied. Invalid input never reaches the IR.
+- **Vocabulary is data.** Tags, variants, attributes, value kinds and content models live in `src/v05/vocab.ts`. The validator, the future LSP and the generated AI reference read the same table.
+- **Widget semantics live in Dart.** The renderer's `Jotl*` widgets are the only place a tag's look and layout is defined. `--target flutter-dart` emits a thin `StatelessWidget` that embeds the IR.
+- **The host owns the look** (D1). `JotlTheme` derives spacing, text styles and variant appearance from the app's `ThemeData`. `class` and `>> style` are web-only data.
 
-### Empty elements
-
-- **Empty blocks:** two-line form with `:` still required:
-  ```
-  > placeholder:
-  <
-  ```
-- **Empty inline:** single-line with `:` still required:
-  ```
-  /> icon [name="star"]: </
-  ```
-- **Void elements:** use `!>`, no `:`, no closer:
-  ```
-  !> image [src="/logo.svg"]
-  !> break
-  ```
-
-### Variants via `.`
-
-Enumerated variants attach to tag names with a dot:
+## Layout
 
 ```
-> heading.1: Title <           % H1
-> heading.2: Subtitle <        % H2
-> button.primary: Go <         % primary button
-> button.primary.lg: Go <      % primary, large
-> card.elevated: ... <         % elevated card
-> list.number:                 % ordered list
-  - One
-<
+spec/                      RULEBOOK.md, DECISIONS.md, IR.md, ELEMENT_MAPPING_*.md, drafts/
+conformance/cases/         NNN-name.jot + NNN-name.ir.json | NNN-name.diagnostics.json
+packages/compiler/
+  src/v05/                 v0.5 front-end (new)
+  src/parser, src/compiler, src/runtime   v0.4 pipeline (frozen)
+  tests/v05/               conformance and unit tests for the v0.5 front-end
+  tests/examples, tests/expected          v0.4 HTML fixtures (frozen)
+flutter/jotl_flutter/      Flutter renderer package, tests, goldens, example app
+examples/storefront/       the G1 acceptance document
 ```
 
-Each tag has a fixed list of allowed variants (see RULEBOOK §7.5 and ELEMENT_MAPPING.md). Undefined variants are errors.
+## Working rules
 
-### Reference sigils
+- **Strict, with a fix.** Anything the front-end does not understand is a diagnostic with a code, a range and, where possible, a hint. Never drop input silently.
+- **Conformance first.** A new rule starts as a case in `conformance/cases/`: the `.jot`, then the expected IR or diagnostics. Both the Node suite and the Flutter suite read the same files.
+- **Do not touch the legacy pipeline.** `packages/compiler/src/parser/**`, `src/compiler/html-codegen.ts`, `src/runtime/**`, `packages/solid-jotlang/**`, `packages/lsp/**`, `packages/vscode-extension/**` and the v0.4 fixtures stay as they are in G1.
+- **Spec changes go through DECISIONS.** If the rulebook is silent or wrong, add or amend a decision and update the rulebook in the same change.
 
-Three distinct sigils for three kinds of references:
+## Self-check after each change
 
+```bash
+npm run build && npm test && npm run typecheck
+cd flutter/jotl_flutter && flutter analyze && flutter test
 ```
-&variable       % value reference from >> script
-@handler        % function reference from >> script
-$iterator       % loop-bound iterator inside ~ for
-```
-
-These are not interchangeable. Using the wrong one is a compile error.
-
-### Other sigils
-
-- `-` — sibling item marker (list items, table cells, nav items)
-- `#'text'[url="..."]` — link shorthand
-- `**bold**`, `_italic_`, `` `code` `` — Markdown inline sigils
-- ` ``` ` — fenced code blocks
-- `%` — line comment, `%{ %}` — block comment
-- `~ for`, `~ if`, `~ else`, `~<` — control flow
-- `{expression}` — inline expression wrapper
-- `^(breakpoint)=value` — responsive attribute override (see RULEBOOK §8.6)
-
-### Unquoted attribute values
-
-Attribute values can appear unquoted when the content is unambiguous:
-- Numbers: `cols=3`, `rows=1.5`
-- Booleans: `active=true`, `hidden=false`
-- Identifiers: `type=email`, `style=primary`, `layout=row` (bare identifiers are string literals, never variable references)
-- CSS lengths: `size=4rem`, `gap=16px`
-
-Anything with spaces, special characters, or punctuation still requires quotes. See RULEBOOK §8.3 for the full value grammar.
-
-### Responsive overrides
-
-Layout attributes accept mobile-first responsive overrides:
-
-```
-> grid [cols=1 ^(500px)=2 ^(1024px)=4 gap=sm ^(768px)=md]:
-```
-
-Two binding forms: explicit (`cols^(768px)=3`) and implicit (`^(768px)=3` binds to the most recent base attribute). Only layout attributes (§8.7) accept overrides meaningfully — style attributes compile with a warning. Not required for milestone 1 (see below).
-
-## First milestone
-
-**A minimal JOTL → HTML compiler for the STATIC subset only, with a browser playground.**
-
-Static subset includes:
-- `>> meta` directives (rendered into `<head>`)
-- `>> style` directives (inline CSS or `ref` to external file)
-- `>> document` directive containing markup
-- Block elements with `:` delimiter
-- Inline elements with `/>` `</`
-- Void elements with `!>`
-- Named closers `< tagname`, `<< tagname`
-- Tag variants (`.primary`, `.1`, etc.)
-- Attributes (quoted and unquoted values)
-- `-` sibling markers
-- Markdown sigils
-- Fenced code blocks
-- Link shorthand
-- Comments
-- Escape sequences
-
-Explicitly OUT of scope for this milestone:
-- `>> script` directive
-- `&variable`, `@handler`, `$iterator` references (static rendering only)
-- `{expression}` wrappers
-- `~ for`, `~ if`, `~ else` control flow
-- Ternaries
-- `>> import` and `>> export`
-- **Responsive overrides and CSS generation** (defer to milestone 2)
-
-The parser SHOULD still accept responsive override syntax without error — just ignore the overrides during HTML emission. A warning is acceptable. Milestone 2 adds the CSS codegen pass that turns those overrides into media queries.
-
-References in examples during this phase render as literal text (`&user.name` → the text `&user.name`).
-
-## Tech stack
-
-- **Language:** TypeScript strict
-- **Parser generator:** Peggy (`npm install peggy`). Grammar in `src/grammar/jotl.pegjs`.
-- **Runtime:** Node 20+ for the compiler, vanilla browser for the playground.
-- **Testing:** Vitest. Snapshot tests against `tests/expected/`.
-- **Playground:** Vite + vanilla TS.
-
-## Repository structure
-
-```
-jotl/
-├── src/
-│   ├── grammar/
-│   │   └── jotl.pegjs
-│   ├── parser/
-│   │   ├── parser.ts
-│   │   └── ast.ts
-│   ├── compiler/
-│   │   ├── index.ts
-│   │   ├── html-codegen.ts
-│   │   └── targets/
-│   │       └── typescript/
-│   │           └── .gitkeep
-│   ├── playground/
-│   │   ├── index.html
-│   │   ├── main.ts
-│   │   └── style.css
-│   └── index.ts
-├── tests/
-│   ├── examples/
-│   ├── expected/
-│   └── compiler.test.ts
-├── spec/
-│   ├── RULEBOOK.md
-│   └── ELEMENT_MAPPING.md
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
-└── README.md
-```
-
-## Work sequence
-
-1. **Read the rulebook first.** `spec/RULEBOOK.md`.
-2. **Read the element mapping.** `spec/ELEMENT_MAPPING.md`.
-3. **Read the test corpus.** `tests/examples/` paired with `tests/expected/`.
-4. **Write the Peggy grammar.** Parse every test example without error.
-5. **Write the AST transformer.** Parse tree → semantic AST.
-6. **Write the HTML codegen.** AST → HTML strings. Make tests pass.
-7. **Write the playground.** Textarea, render pane, AST tree view.
-
-## Self-validation loop
-
-After each change:
-1. `npm run test` — all tests must pass
-2. `npm run typecheck` — no type errors
-3. For new features: add paired `examples/NN-feature.jot` + `expected/NN-feature.html` first
 
 ## When to stop and ask
 
-Stop and surface a question instead of guessing when:
-- A grammar ambiguity the rulebook doesn't resolve
-- An example contradicts the rulebook
-- A new sigil or syntax decision is needed
-- A rule seems wrong and should change
+Stop and ask instead of guessing when a draft sample contradicts the rulebook, when a new sigil or syntax form seems necessary, or when a decision in `DECISIONS.md` looks wrong in practice. Do not stop for implementation approach, message wording, or edge cases the conformance corpus already covers.
 
-Do NOT stop for:
-- Implementation approach
-- Error message wording
-- Edge cases already covered by tests
+## After G1
 
-## Success criteria for this milestone
-
-- `npm run test` passes (excluding test 13, which is the responsive milestone-2 example)
-- `npm run dev` launches the playground
-- Pasting `tests/examples/12-full-landing.jot` produces `tests/expected/12-full-landing.html`, with responsive overrides ignored or stripped cleanly
-- README has "Getting started" enabling another developer to run the playground in <5 min
-- `src/compiler/targets/typescript/` exists as extension point
-
-## Later milestones (not for now)
-
-**Milestone 2 — Responsive & CSS codegen:**
-- CSS codegen pass that reads responsive overrides from the AST and emits `<style>` blocks with CSS custom properties + media queries
-- `data-jotl-r` anchor attribute generation for responsive elements
-- Test 13 (`13-responsive.jot`) becomes the acceptance test for this milestone
-- Test 12 gains its `<style>` block for the responsive grids
-
-**Milestone 3+ — Reactivity and dynamic content:**
-- Reference resolution (`&`, `@`, `$`) with static values
-- Reactivity (Svelte-style `let`)
-- Control flow (`~ for`, `~ if`)
-- Handlers
-- Component system (`>> import`, `>> export`)
-
-### Milestone 3 status (in progress)
-
-The compiler now parses `>> script`, `>> import`, `~ if`, `~ for`, and the
-`&`/`@`/`$`/`{…}` reference sigils. For files that use any of these, the
-emitted HTML includes `data-jotl-*` markers and a `<script>` tag carrying a
-~3 KB client runtime plus the transpiled `>> script` body.
-
-- State (`let name = …`) is reactive via a `Proxy`; writes schedule a render.
-- Handlers (`name () { … }`) become `handlers.name` and wire through
-  `data-jotl-on-EVENT` attributes (`on_press` maps to `click`).
-- `~ if` / `~ for` emit `<template>`-based containers that the runtime
-  stamps into the DOM with a loop scope (`$scope.item`, `$scope.index`).
-- `>> import` is parsed but cross-file resolution is not yet implemented;
-  `.jot` imports emit a commented skip marker in the output script.
-
-See `src/compiler/targets/typescript/transpile.ts` for the script transform
-(the JOTL script body is **not** valid JS on its own) and
-`src/runtime/embed.ts` for the runtime text that gets inlined.
+- **G2 — Data and actions:** data context, `&path`, `~ for` / `~ if`, host actions, `bind`, an expression grammar.
+- **G3 — AI loop:** AI-safe profile, generated vocabulary reference, retry-friendly diagnostics, evaluation against JSON widget trees and existing Flutter server-driven UI packages.
+- **G4 — Tooling and targets:** v0.5 LSP and grammar, idiomatic Dart codegen, v0.4 → v0.5 codemod, components, web target decision.
