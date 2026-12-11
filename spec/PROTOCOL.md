@@ -36,7 +36,7 @@ The `ETag` changes whenever the rendered IR changes, data included. `Cache-Contr
 
 ## 3. Actions
 
-Actions arrive in the IR as `{"action": name, "args": [...]}` (`spec/IR.md`). The app performs the built-in ones itself (D38); every other name is a **host action** and goes to the app's event handler.
+Actions arrive in the IR as `{"action": name, "args": [...]}` (`spec/IR.md`). The app performs the built-in ones itself (D38); every other name is a **host action** and goes to the app's event handler. A `link` whose `url` is a path behaves like `navigate`; any other link goes to the host's link handler. A built-in action whose arguments are not valid (for example `navigate` to another host) is ignored and reported to the host.
 
 | Action | The app |
 |---|---|

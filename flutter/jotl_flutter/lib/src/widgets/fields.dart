@@ -23,6 +23,9 @@ class JotlFormState extends State<JotlForm> {
 
   void setValue(String name, Object? value) => _values[name] = value;
 
+  /// Records a field's starting value, so a submit sends every named field.
+  void initValue(String name, Object? value) => _values.putIfAbsent(name, () => value);
+
   void submit() => JotlScope.of(context).emit('submit', widget.node, value: values);
 
   @override
@@ -54,6 +57,14 @@ class _JotlFieldState extends State<JotlField> {
     _text = TextEditingController(text: initial);
     _checked = initial == 'true' || initial == 'checked' || initial == 'on';
     _choice = initial.isEmpty ? null : initial;
+    final Object? name = node.attrs['name'];
+    if (name is String) {
+      JotlForm.maybeOf(context)?.initValue(name, switch ('${node.attrs['type'] ?? 'text'}') {
+        'checkbox' => _checked,
+        'radio' || 'select' => _choice,
+        _ => _text.text,
+      });
+    }
   }
 
   @override

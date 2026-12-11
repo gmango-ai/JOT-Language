@@ -14,7 +14,7 @@ Colours, fonts and shapes come from the host app's `ThemeData` (D1). Layout cons
 | `data.testid` | `KeyedSubtree(key: ValueKey<String>(testid))`, so tests can use `find.byKey(ValueKey('…'))` |
 | other `data.*` | available on `JotlNode.data`; not rendered |
 | `class`, `>> style` | ignored (web-only, D1) |
-| unknown tag | an outlined box naming the tag (forward compatibility, IR.md "Versioning") |
+| unknown tag | in debug builds, an outlined box naming the tag; in release builds (`JotlTheme.markUnsupported: false`), its children, or its text, or nothing (D41) |
 
 **Responsive values.** `JotlNode.attr(key, width)` returns the last override whose `min` ≤ width, else the base value. The width is `JotlView.width` if given, else `MediaQuery.sizeOf(context).width`.
 

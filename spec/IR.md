@@ -188,4 +188,4 @@ Lines and columns are 1-based; `end*` is exclusive. `hint` is present when there
 
 ## Versioning
 
-The IR version follows the language version. Adding an optional key or a new tag is a minor change within `0.5`; renderers ignore keys they do not know and render unknown tags as an inert box. Changing the meaning or shape of an existing key requires a new version.
+The IR version follows the language version. Adding an optional key or a new tag is a minor change within `0.5`; renderers ignore keys they do not know; an unknown tag renders as a marker in debug builds and as its children or text in release builds (D41). Changing the meaning or shape of an existing key requires a new version.

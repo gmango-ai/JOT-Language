@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 /// Layout and typography settings for rendered JOTL documents.
@@ -21,6 +22,7 @@ class JotlTheme {
     this.minFlowItemWidth = 160,
     this.carouselItemFraction = 0.85,
     this.maxContentWidth,
+    this.markUnsupported = kDebugMode,
   });
 
   /// Spacing tokens in logical pixels (RULEBOOK §12.7).
@@ -40,6 +42,11 @@ class JotlTheme {
 
   /// Optional cap on the document width in [JotlView].
   final double? maxContentWidth;
+
+  /// Shows a marker where a tag is not supported by this renderer. When false
+  /// (the default in release builds), the tag renders its children or text, or
+  /// nothing, so a screen from a newer server still works (D41).
+  final bool markUnsupported;
 
   /// Resolves a spacing value from the IR: a token name or a number of pixels.
   double spacing(Object? value, [double fallback = 0]) {

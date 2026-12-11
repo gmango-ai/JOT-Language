@@ -390,7 +390,14 @@ class JotlNodeView extends StatelessWidget {
     );
   }
 
+  /// A tag this renderer does not know, e.g. from a newer server (D41).
   Widget _unsupported(BuildContext context) {
+    final JotlTheme theme = JotlScope.of(context).theme;
+    if (!theme.markUnsupported) {
+      if (node.children.isNotEmpty) return JotlFlow(nodes: node.children, gap: theme.flowGap);
+      if (node.content != null && node.content!.isNotEmpty) return JotlRichText(spans: node.content!, style: theme.text(context, 'body'));
+      return const SizedBox.shrink();
+    }
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(8),

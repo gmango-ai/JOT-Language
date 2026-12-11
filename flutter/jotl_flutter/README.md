@@ -49,6 +49,31 @@ The generated `ScreenView` (named after the file) takes the same options except 
 
 `data.testid` on an element becomes a `ValueKey<String>` on its widget, so widget tests can find it with `find.byKey(const ValueKey('cart'))`. `aria.*` attributes become `Semantics`; on a button, `aria.label` becomes the button's name.
 
+## Screens from a server
+
+`package:jotl_flutter/remote.dart` loads screens from a JOTL server such as [`jotlang-server`](../../packages/server), so layout, copy, data and flows change on the server without an app release. The protocol is in [`spec/PROTOCOL.md`](../../spec/PROTOCOL.md).
+
+```dart
+import 'package:jotl_flutter/remote.dart';
+import 'package:jotl_flutter/remote_io.dart'; // JotlFileCache (not on the web)
+
+JotlRemote(
+  baseUrl: Uri.parse('https://shop.example/app'),
+  headers: () async => {'Authorization': 'Bearer ${await auth.token()}'},
+  cache: JotlFileCache(cacheDir),                  // screens survive restarts; in memory by default
+  fallbacks: {'/': StorefrontView.document},       // bundled screens for a first launch offline
+  onEvent: (JotlEvent e) => handleHostAction(e),   // actions that are not built in
+  onLink: (String url, JotlNode node) => launchUrl(Uri.parse(url)),
+  child: MaterialApp(home: const JotlRemoteScreen(path: '/')),
+)
+```
+
+- **Built-in actions** (D38) need no app code: `@navigate("/path")` pushes a screen (the system back button works), `@back` pops, `@reload` refetches, `@open(url)` goes to `onLink`, and `@post("/path", …)` sends `{"args": [...], "form": {...}}` and follows the server's answer: new IR, `{"navigate": "/path"}` or `204` to reload (D39). A `link` whose `url` is a path opens that screen. Every other action goes to `onEvent`.
+- **Caching.** A screen shows its saved copy at once, then checks the server with `If-None-Match`. It checks again on pull-to-refresh, when the app resumes, and when a screen it opened closes.
+- **Offline and failures** (D41). Without the server, a screen shows its cached copy, then the bundled fallback for its path, then `errorBuilder` with a retry button. A failed `@post` keeps the screen and shows a snack bar, or calls `onError`.
+- **Newer servers.** In release builds a tag this version does not know renders its children or text, so a screen from a newer server degrades instead of showing an error (`JotlTheme.markUnsupported`, on in debug builds).
+- `screenBuilder`, `loadingBuilder`, `errorBuilder` and `routeBuilder` replace the default `Scaffold`, spinner, error view and `MaterialPageRoute`.
+
 ## Tests
 
 ```bash
@@ -57,7 +82,7 @@ flutter analyze
 flutter test
 ```
 
-The tests render every case in [`conformance/cases`](../../conformance/cases) at 390, 820 and 1280 px and check grid layouts against the rules in the spec. `test/storefront_test.dart` renders [`examples/storefront`](../../examples/storefront) with the SDK's Roboto and Material Icons fonts and compares it with the goldens in `test/goldens` (0.2 % pixel tolerance; Linux only, as in CI); update them with `flutter test --update-goldens test/storefront_test.dart`.
+`test/remote_test.dart` runs remote mode against a fake server (`MockClient`): loading, `304`, offline cache, fallbacks, version mismatch, navigation, every `@post` answer and form values. The tests render every case in [`conformance/cases`](../../conformance/cases) at 390, 820 and 1280 px and check grid layouts against the rules in the spec. `test/storefront_test.dart` renders [`examples/storefront`](../../examples/storefront) with the SDK's Roboto and Material Icons fonts and compares it with the goldens in `test/goldens` (0.2 % pixel tolerance; Linux only, as in CI); update them with `flutter test --update-goldens test/storefront_test.dart`.
 
 ## Example
 
