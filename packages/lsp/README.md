@@ -4,9 +4,24 @@ The JOTL Language Server — implements the Language Server Protocol (LSP) to pr
 
 ## What it provides
 
-- **Diagnostics** — unknown tags, invalid variants, unclosed blocks, responsive overrides on style attributes, mismatched closers, unterminated strings
-- **Completions** — tag names (filtered by context), variants for the current tag, attribute names valid for the current tag, enum values for attributes like `type`, root-level directive snippets
-- **Hover** — rich markdown tooltips for sigils, tags (with variants and attributes), individual variants, attributes (with accepted values and responsive capability), and references
+For JOTL v0.5 (language id `jotlang`, the default for `.jot`):
+
+- **Diagnostics** from the v0.5 compiler, the same as `jotl check`, using the nearest `jotl.config.jot`. Each one has its code, and its hint on a second line.
+- **Completions**:
+  - tags for `>`, `!>` and `/>`, each list showing only the tags that form allows
+  - variants after `tag.`
+  - attributes, including the ones a parent gives its children (`grow`, `pin`, grid placement)
+  - enum, spacing and boolean values
+  - `on.` events and `aria.` names
+  - breakpoints after `^`, the defaults plus the ones declared in `breakpoints { }`
+  - actions after `@`: the built-in ones and those already used in the file
+  - `&` data paths and `$` loop variables, one segment at a time
+  - `~ for` / `~ if` snippets, the closer for the open block, and directives
+- **Hover** for tags, variants, attributes, actions, control lines and directives. With a `screen.data.json` next to `screen.jot`, hovering `&path` or `$var.path` shows the sample value.
+
+For JOTL v0.4 (language id `jotlang-v04`), the earlier features are unchanged: the v0.4 tokenizer's diagnostics, completions and hover (D46).
+
+The server is bundled with esbuild into one file, `dist/server.js`, which includes the compiler. Build it with `npm run build -w jotlang-lsp`.
 
 ## Installation
 
@@ -20,7 +35,7 @@ This installs the `jotlang-lsp` binary, which communicates over stdio (the defau
 
 ### VS Code / Cursor
 
-Install the [JOTLANG Language Support extension](../vscode-extension) — it bundles this server internally. No separate installation needed.
+Install the [JOTLANG Language Support extension](../vscode-extension). It bundles this server internally, so there is nothing else to install. For v0.4 files, choose the **JOTL v0.4** language mode.
 
 ### Neovim (nvim-lspconfig)
 
@@ -44,25 +59,7 @@ lspconfig.jotl.setup({})
 
 ### Zed
 
-In your `settings.json`:
-
-```json
-{
-  "languages": {
-    "JOTL": {
-      "language_servers": ["jotlang-lsp"]
-    }
-  },
-  "lsp": {
-    "jotlang-lsp": {
-      "binary": {
-        "path": "jotlang-lsp",
-        "arguments": ["--stdio"]
-      }
-    }
-  }
-}
-```
+Use the extension in [`packages/zed-extension`](../zed-extension). It adds the Tree-sitter grammar and starts this server.
 
 ### Helix
 

@@ -42,6 +42,18 @@
           "light": "./icons/jotl-logo.png",
           "dark": "./icons/jotl-logo.png"
         }
+      },
+      {
+        "id": "jotlang-v04",
+        "aliases": [
+          "JOTL v0.4",
+          "jotlang-v04"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/jotl-logo.png",
+          "dark": "./icons/jotl-logo.png"
+        }
       }
     ],
     "grammars": [
@@ -49,6 +61,11 @@
         "language": "jotlang",
         "scopeName": "source.jotlang",
         "path": "./syntaxes/jotlang.tmLanguage.json"
+      },
+      {
+        "language": "jotlang-v04",
+        "scopeName": "source.jotlang-v04",
+        "path": "./syntaxes/jotlang-v04.tmLanguage.json"
       }
     ],
     "configuration": {

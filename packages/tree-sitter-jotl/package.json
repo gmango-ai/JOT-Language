@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "generate": "tree-sitter generate --abi 14",
-    "test": "tree-sitter test && node test/parse-files.mjs"
+    "test": "tree-sitter test && node test/parse-files.mjs && node test/zed-queries.mjs"
   },
   "devDependencies": {
     "tree-sitter-cli": "0.25.10"

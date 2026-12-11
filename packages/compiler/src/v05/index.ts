@@ -65,6 +65,21 @@ export { formatDiagnostic } from './diagnostics'
 export type { IRAction, IRBreakpointValue, IRDocument, IRExpr, IRNode, IRRef, IRSpan, IRValue } from './ir'
 export { IR_VERSION } from './ir'
 export { type DartOptions, dartString, irToDart } from './dart'
-export { BUILTIN_ACTIONS, type BuiltinAction, DEFAULT_BREAKPOINTS, TAGS } from './vocab'
+export {
+  ALL_EVENTS,
+  ARIA_ATTRS,
+  type AttrSpec,
+  BARE_TAG,
+  BUILTIN_ACTIONS,
+  type BuiltinAction,
+  closest,
+  DEFAULT_BREAKPOINTS,
+  FIELD_TYPES,
+  GLOBAL_ATTRS,
+  POSITIONS,
+  SPACE_TOKENS,
+  TAGS,
+  type TagSpec,
+} from './vocab'
 export { type JotlTemplate, type RenderResult, type TemplateOptions, compileTemplate } from './template'
 export { type Expr, evaluate, parseExpr, truthy } from './expr'

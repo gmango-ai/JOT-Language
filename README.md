@@ -34,7 +34,8 @@ The language is at **v0.5 (draft)**. Work is organised around goals. **G1 — St
 | Flutter renderer (`flutter/jotl_flutter`) and example app | v0.5 | working; every settled tag, goldens of the storefront, remote mode with cache and offline fallback |
 | HTML compiler, playground, CLI (`packages/compiler`) | v0.4 | legacy, frozen |
 | Solid integration (`packages/solid-jotlang`) | v0.4 | legacy, frozen |
-| Language server (`packages/lsp`), VS Code extension | v0.4 | legacy; moves to v0.5 in G4 |
+| Language server (`packages/lsp`), Zed extension (`packages/zed-extension`), Tree-sitter grammar (`packages/tree-sitter-jotl`) | v0.5 | working: diagnostics, completions and hover; v0.4 features under the `jotlang-v04` language id |
+| VS Code extension (`packages/vscode-extension`) | v0.5 / v0.4 | v0.5 language server; highlighting is still the v0.4 grammar |
 
 The dialect is chosen by target: `--target html` and the Solid plugin read v0.4; the IR and Flutter targets read v0.5 and answer v0.4 syntax with a diagnostic naming the replacement (for example `on_press` → `on.press`).
 
@@ -159,7 +160,9 @@ npx jotlang compile screens/index.jot --target ir --data sample.json
 | `packages/compiler` | `jotlang` on npm: the compiler, the `jotl` CLI and the v0.4 playground |
 | `packages/server` | `jotlang-server`: serves `.jot` screens rendered with data to apps |
 | `packages/solid-jotlang` | Vite plugin compiling v0.4 `.jot` files to Solid components |
-| `packages/lsp`, `packages/vscode-extension` | Language server and VS Code extension (v0.4) |
+| `packages/lsp` | Language server: v0.5, with v0.4 under the `jotlang-v04` language id |
+| `packages/tree-sitter-jotl`, `packages/zed-extension` | Tree-sitter grammar for v0.5 and the Zed extension built on it |
+| `packages/vscode-extension` | VS Code extension |
 | `conformance/cases` | Shared v0.5 corpus: each `.jot` has a committed `.ir.json` or `.diagnostics.json`; the compiler and the Flutter renderer both test against it |
 | `flutter/jotl_flutter` | Flutter package that renders JOTL IR as native widgets |
 | `examples/` | Example projects: `examples/storefront` is the G1 screen, `examples/server` the G2 server |

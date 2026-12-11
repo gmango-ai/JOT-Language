@@ -1,7 +1,7 @@
 {
   "name": "jotlang-lsp",
-  "version": "0.6.0",
-  "description": "Language Server Protocol implementation for JOTLANG (Jot Object Template Language).",
+  "version": "0.7.0",
+  "description": "Language server for JOTL: v0.5 (.jot) diagnostics, completions and hover, with the v0.4 features under the jotlang-v04 language id.",
   "main": "dist/server.js",
   "bin": {
     "jotlang-lsp": "./dist/server.js"
@@ -11,11 +11,11 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p .",
-    "watch": "tsc -p . --watch",
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
     "test": "node --test dist/test/*.test.js",
-    "typecheck": "tsc -p . --noEmit",
-    "dev": "tsc -p . --watch"
+    "typecheck": "tsc -p .",
+    "dev": "node build.mjs --watch"
   },
   "dependencies": {
     "vscode-languageserver": "^9.0.1",
@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "esbuild": "^0.28.0",
     "typescript": "^5.4.0"
   },
   "engines": {
