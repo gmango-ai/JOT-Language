@@ -16,4 +16,17 @@ void main() {
     await tester.pump();
     expect(find.text('on.press: @openCart'), findsOneWidget);
   });
+
+  testWidgets('remote mode falls back to the bundled storefront without a server', (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 1000);
+    addTearDown(tester.view.reset);
+
+    // Requests fail in widget tests (the test binding answers every HTTP request with 400).
+    await tester.pumpWidget(RemoteStorefrontApp(baseUrl: Uri.parse('http://shop.test/jotl')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Lumen'), findsOneWidget);
+    expect(find.text('The autumn edit'), findsOneWidget);
+  });
 }

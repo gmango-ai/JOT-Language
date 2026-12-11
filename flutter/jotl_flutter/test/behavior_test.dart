@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/rendering.dart';
@@ -65,6 +66,37 @@ void main() {
     testWidgets('JotlView.width overrides the viewport for breakpoints', (WidgetTester tester) async {
       await pumpCase(tester, '005-flex-layout', 390, viewWidth: 1280);
       expect(rectOf(tester, 'r2').top, rectOf(tester, 'r1').top);
+    });
+
+    testWidgets('a row inside a justify=between row keeps its natural width', (WidgetTester tester) async {
+      // The cart line of examples/server: name on the left, price and button on the right.
+      Map<String, Object?> node(String tag, String id, {Map<String, Object?> attrs = const <String, Object?>{}, List<Object?>? content, List<Object?>? children}) =>
+          <String, Object?>{
+            'tag': tag,
+            'attrs': attrs,
+            'data': <String, Object?>{'testid': id},
+            'content': ?content,
+            'children': ?children,
+          };
+      final JotlDocument document = JotlDocument.parse(jsonEncode(<String, Object?>{
+        'jotl': '0.5',
+        'children': <Object?>[
+          node('flex', 'line', attrs: <String, Object?>{'dir': 'row', 'justify': 'between', 'align': 'center'}, children: <Object?>[
+            node('text', 'name', content: <Object?>['Canvas tote × 1']),
+            node('flex', 'end', attrs: <String, Object?>{'dir': 'row', 'align': 'center', 'gap': 'sm'}, children: <Object?>[
+              node('text', 'price', content: <Object?>[r'$48']),
+              node('button', 'remove', content: <Object?>['Remove']),
+            ]),
+          ]),
+        ],
+      }));
+      await setWidth(tester, 1280);
+      await tester.pumpWidget(app(JotlView(document: document)));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(rectOf(tester, 'name').left, rectOf(tester, 'line').left);
+      expect(rectOf(tester, 'remove').right, moreOrLessEquals(rectOf(tester, 'line').right));
+      expect(rectOf(tester, 'end').width, lessThan(rectOf(tester, 'line').width / 4));
     });
   });
 

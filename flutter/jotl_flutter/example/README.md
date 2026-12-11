@@ -11,9 +11,20 @@ flutter run -d chrome
 
 To run it on a phone or desktop, add the platform first, for example `flutter create --platforms=android,ios .`.
 
-Regenerate the screen after editing the `.jot` file (from the repository root):
+Regenerate the bundled screen after editing the `.jot` file (from the repository root):
 
 ```bash
 npx jotlang compile examples/storefront/storefront.jot --target flutter-dart \
   -o flutter/jotl_flutter/example/lib/storefront.jot.dart
 ```
+
+## Screens from a server
+
+With `--dart-define=JOTL_SERVER=<url>` the app loads its screens from [`examples/server`](../../../examples/server) instead (`JotlRemote` in `lib/main.dart`), and the bundled storefront becomes the offline fallback for `/`. A relative URL is resolved against the page, so the web build served by the example server uses `/jotl`:
+
+```bash
+flutter build web --dart-define=JOTL_SERVER=/jotl --no-web-resources-cdn
+node ../../../examples/server/server.mjs    # http://127.0.0.1:8787
+```
+
+In the Android emulator, use `--dart-define=JOTL_SERVER=http://10.0.2.2:8787/jotl`. The server's README covers phones and plain HTTP during development.

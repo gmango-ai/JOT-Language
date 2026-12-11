@@ -86,4 +86,4 @@ flutter test
 
 ## Example
 
-[`example/`](./example) is a Flutter app that shows the storefront, with actions and links reported in a snack bar. `flutter run -d chrome` in that directory starts it.
+[`example/`](./example) is a Flutter app that shows the storefront, with actions and links reported in a snack bar. `flutter run -d chrome` in that directory starts it. With `--dart-define=JOTL_SERVER=<url>` it loads its screens from [`examples/server`](../../examples/server) in remote mode instead.

@@ -24,13 +24,14 @@ The main use case: a model on a server writes JOTL, the compiler checks it and r
 
 ## Status
 
-The language is at **v0.5 (draft)**. Work is organised around goal **G1 — Storefront in Flutter**: a hand-written v0.5 storefront screen rendering natively in Flutter, end to end, under test.
+The language is at **v0.5 (draft)**. Work is organised around goals. **G1 — Storefront in Flutter** (a hand-written v0.5 screen rendered natively, under test) and **G2 — Live storefront from the server** (screens rendered with live data on a Node server and loaded by the app at run time, so the UI changes without an app release) are done.
 
 | Part | Dialect | Status |
 |---|---|---|
-| Spec: [`spec/RULEBOOK.md`](./spec/RULEBOOK.md), [`spec/DECISIONS.md`](./spec/DECISIONS.md) | v0.5 | draft; §1–§16 settled, references, control flow, components and AI profile TBD |
-| v0.5 compiler front-end → JSON IR and Dart (`packages/compiler/src/v05`) | v0.5 | working; covers the settled sections |
-| Flutter renderer (`flutter/jotl_flutter`) and example app | v0.5 | working; every settled tag, goldens of the storefront |
+| Spec: [`spec/RULEBOOK.md`](./spec/RULEBOOK.md), [`spec/DECISIONS.md`](./spec/DECISIONS.md), [`spec/PROTOCOL.md`](./spec/PROTOCOL.md) | v0.5 | draft; §1–§18 settled (including data references and control flow); components and AI profile TBD |
+| v0.5 compiler front-end → JSON IR and Dart (`packages/compiler/src/v05`) | v0.5 | working; covers the settled sections, and renders templates with data |
+| Server (`packages/server`, `jotlang-server`) | v0.5 | working; file routes, data loaders, `@post` actions, ETag/304 |
+| Flutter renderer (`flutter/jotl_flutter`) and example app | v0.5 | working; every settled tag, goldens of the storefront, remote mode with cache and offline fallback |
 | HTML compiler, playground, CLI (`packages/compiler`) | v0.4 | legacy, frozen |
 | Solid integration (`packages/solid-jotlang`) | v0.4 | legacy, frozen |
 | Language server (`packages/lsp`), VS Code extension | v0.4 | legacy; moves to v0.5 in G4 |
@@ -96,18 +97,73 @@ For your own app:
 
 The look comes from your app's `ThemeData`; the document only names semantic kinds such as `button.primary` or `card.bordered`. [`flutter/jotl_flutter/README.md`](./flutter/jotl_flutter/README.md) lists every option, and [`spec/ELEMENT_MAPPING_FLUTTER.md`](./spec/ELEMENT_MAPPING_FLUTTER.md) shows which widget each element becomes.
 
+## Server-driven UI
+
+A Flutter app can load its screens from a server instead of bundling them. The server keeps the `.jot` templates, fills them with data per request (`&product.name`, `~ for`, `~ if`) and sends plain IR; the app renders it and follows built-in actions: `@navigate`, `@back`, `@reload`, `@open` and `@post` for forms and buttons. Layout, copy, data and flows made of screens, links and forms then change on the server, and installed apps show the change on their next load. New widget kinds, device features and app-specific actions still need an app release. The IR is data with no script, so this is server-driven UI rather than downloaded code.
+
+```jot
+% screens/index.jot on the server
+>> document:
+  > grid.flow [cols=1 cols^tablet=2 cols^desktop=4 gap=md]:
+    ~ for (&products as $p):
+      > card.bordered [on.press=@navigate($p.path)]:
+        > heading.4: $p.name <
+        > text: **$p.priceLabel** <
+        ~ if ($p.soldOut):
+          > button [disabled=true]: Sold out <
+        ~ else:
+          > button.primary [on.press=@post("/cart/add", $p.id)]: Add to cart <
+        ~<
+      <
+    ~<
+  <
+<< document
+```
+
+```ts
+// server.mjs
+const jotl = createJotlServer({
+  screens: './screens',
+  load: { '/': async () => ({ products: await db.products() }) },
+  actions: { '/cart/add': async ({ args }) => { await cart.add(args[0]) } }, // the app reloads the screen
+})
+createServer(toNodeHandler(jotl.handle)).listen(8787)
+```
+
+```dart
+// The app
+JotlRemote(
+  baseUrl: Uri.parse('https://shop.example/jotl'),
+  fallbacks: {'/': StorefrontView.document}, // bundled, for a first launch offline
+  child: MaterialApp(home: const JotlRemoteScreen(path: '/')),
+)
+```
+
+- [`examples/server`](./examples/server) runs the Lumen storefront this way end to end, with a cart, product pages, checkout and a browser test. Its README covers running it with the example app on the web, in the Android emulator (`http://10.0.2.2:8787/jotl`) and in the iOS simulator. Plain HTTP is for development only.
+- [`packages/server/README.md`](./packages/server/README.md) documents `jotlang-server`. It runs on Node, Bun, Deno and Hono.
+- [`flutter/jotl_flutter/README.md`](./flutter/jotl_flutter/README.md#screens-from-a-server) documents remote mode: caching, offline fallbacks, auth headers and host actions.
+- [`spec/PROTOCOL.md`](./spec/PROTOCOL.md) is the wire protocol, and RULEBOOK §17–§18 the template language. A missing data path is a compile-time diagnostic with a source span, and data values are always text, never markup.
+
+Check a template without data, or render it with a JSON file:
+
+```bash
+npx jotlang check screens/index.jot --template
+npx jotlang compile screens/index.jot --target ir --data sample.json
+```
+
 ## Repository
 
 | Path | What it is |
 |---|---|
 | `spec/` | Language spec, decisions record, the v0.5 post-session draft, the frozen v0.4 rulebook and HTML element mapping |
 | `packages/compiler` | `jotlang` on npm: the compiler, the `jotl` CLI and the v0.4 playground |
+| `packages/server` | `jotlang-server`: serves `.jot` screens rendered with data to apps |
 | `packages/solid-jotlang` | Vite plugin compiling v0.4 `.jot` files to Solid components |
 | `packages/lsp`, `packages/vscode-extension` | Language server and VS Code extension (v0.4) |
 | `conformance/cases` | Shared v0.5 corpus: each `.jot` has a committed `.ir.json` or `.diagnostics.json`; the compiler and the Flutter renderer both test against it |
 | `flutter/jotl_flutter` | Flutter package that renders JOTL IR as native widgets |
-| `examples/` | Example projects; `examples/storefront` is the G1 screen |
-| `flutter/jotl_flutter/example` | Flutter app showing the storefront |
+| `examples/` | Example projects: `examples/storefront` is the G1 screen, `examples/server` the G2 server |
+| `flutter/jotl_flutter/example` | Flutter app showing the storefront, bundled or from `examples/server` |
 
 ## Development
 
@@ -116,7 +172,7 @@ Requires Node 20 or later.
 ```bash
 npm ci            # install and link the workspaces
 npm run build     # build every package
-npm test          # compiler, LSP and Solid test suites
+npm test          # compiler, server, LSP and Solid test suites
 npm run typecheck
 npm run dev       # v0.4 HTML playground
 ```
@@ -146,12 +202,14 @@ flutter analyze
 flutter test      # renders every conformance IR at 390, 820 and 1280 px, plus storefront goldens
 ```
 
+The server-driven storefront has a browser end-to-end test: build the example app for the web and run `node examples/server/e2e.mjs` (see [`examples/server`](./examples/server#end-to-end-test)).
+
 After changing the renderer's look on purpose, update the goldens with `flutter test --update-goldens test/storefront_test.dart` and review the images. After changing `examples/storefront/storefront.jot`, regenerate its IR and the example app's Dart file with the commands at the top of `packages/compiler/tests/v05/storefront.test.ts`; that test fails while either is out of date.
 
 ## Roadmap
 
 - **G1 — Storefront in Flutter.** Merged v0.5 spec; strict v0.5 front-end with structured diagnostics; JSON IR; `jotl_flutter` renderer for every settled tag; conformance corpus shared by the compiler and the renderer; storefront example with goldens at phone, tablet and desktop widths; CI for Node and Flutter.
-- **G2 — Data and actions.** Host data context, `&path` interpolation, `~ for` and `~ if`, named host actions, `bind`; a small expression grammar and no client-side script.
+- **G2 — Live storefront from the server.** Data references, `~ for` and `~ if`, a small expression grammar with no client-side script, built-in actions (`@navigate`, `@back`, `@reload`, `@open`, `@post`), `jotlang-server`, the wire protocol, Flutter remote mode with caching and offline fallbacks, and a browser end-to-end test. Later: push updates, offline actions, client-side state beyond form fields.
 - **G3 — AI loop.** An AI-safe profile, a vocabulary reference generated from the compiler, diagnostics shaped for model retries, and an evaluation of first-try validity and token cost against JSON widget trees.
 - **G4 — Tooling and targets.** LSP and TextMate grammar on the v0.5 front-end, idiomatic Dart code generation, a v0.4 → v0.5 codemod, components, and a decision on the web target.
 

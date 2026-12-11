@@ -248,6 +248,9 @@ class JotlNodeView extends StatelessWidget {
 
     if (row) {
       final Widget r = Row(
+        // A row packed at the start looks the same at its natural width, and
+        // natural width keeps a nested row from filling its parent's share.
+        mainAxisSize: main == MainAxisAlignment.start && !anyGrow ? MainAxisSize.min : MainAxisSize.max,
         mainAxisAlignment: main,
         crossAxisAlignment: _cross(align),
         spacing: gap,

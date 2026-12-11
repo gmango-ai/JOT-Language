@@ -1,0 +1,68 @@
+# Example JOTL server: the Lumen storefront, live
+
+A small Node server ([`server.mjs`](./server.mjs)) for the Flutter example app in [`flutter/jotl_flutter/example`](../../flutter/jotl_flutter/example) running in remote mode. Every screen is a `.jot` template in [`screens/`](./screens), rendered per request with data from an in-memory catalogue and cart ([`store.mjs`](./store.mjs)). Edit a screen and the running app shows the change on its next load, with no rebuild and no app release.
+
+| Route | Screen | What it shows |
+|---|---|---|
+| `/` | [`index.jot`](./screens/index.jot) | Collections and products from data (`~ for`), badges (`~ if`), "Add to cart" (`@post`), the newsletter form |
+| `/collections/:id` | [`collections/[id].jot`](./screens/collections/%5Bid%5D.jot) | A collection's products |
+| `/products/:id` | [`products/[id].jot`](./screens/products/%5Bid%5D.jot) | Product detail; `@back` returns |
+| `/cart` | [`cart.jot`](./screens/cart.jot) | Cart lines, "Remove", and a checkout form posting to `/checkout` |
+| `/orders/:id` | [`orders/[id].jot`](./screens/orders/%5Bid%5D.jot) | The order confirmation that `/checkout` navigates to |
+
+The `@post` actions are `/cart/add` (answers `422` for a sold-out product, so the app shows an error), `/cart/remove`, `/subscribe` and `/checkout` (answers `{"navigate": "/orders/1001"}`). The others answer `204`, and the app reloads the screen. Prices are formatted in the loader; JOTL has no arithmetic (D36).
+
+## Run it
+
+From the repository root:
+
+```bash
+npm ci && npm run build                     # builds the compiler and jotlang-server
+
+cd flutter/jotl_flutter/example
+flutter build web --dart-define=JOTL_SERVER=/jotl --no-web-resources-cdn
+cd ../../..
+
+node examples/server/server.mjs             # http://127.0.0.1:8787
+```
+
+The server answers JOTL requests under `/jotl` and serves the web build at `/`, so the app and its screens share an origin and need no CORS. It checks every screen at startup and prints the diagnostics of any that fail. Environment variables: `PORT` (8787), `HOST` (127.0.0.1), `SCREENS_DIR`, `WEB_DIR` and `NODE_ENV=production` (generic error answers, no diagnostics).
+
+Try it: change the heading in `screens/index.jot`, then pull down or reopen the screen in the app.
+
+### On a phone
+
+Run the server with `HOST=0.0.0.0` and point the app at it:
+
+```bash
+cd flutter/jotl_flutter/example
+flutter create --platforms=android,ios .   # once: adds the platform folders
+flutter run --dart-define=JOTL_SERVER=http://10.0.2.2:8787/jotl     # Android emulator (10.0.2.2 is the host)
+flutter run --dart-define=JOTL_SERVER=http://127.0.0.1:8787/jotl    # iOS simulator
+```
+
+Plain HTTP is for development only. Android blocks cleartext traffic by default: allow it in a debug-only manifest (`android/app/src/debug/AndroidManifest.xml`, `android:usesCleartextTraffic="true"` on `<application>`), never in the release one. On a real device use the computer's LAN address. iOS may need `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in a debug configuration. In production, serve over HTTPS.
+
+Without `JOTL_SERVER` the app shows the bundled G1 storefront. With it, that bundled screen is the offline fallback for `/` on a first launch with no connection.
+
+## End-to-end test
+
+[`e2e.mjs`](./e2e.mjs) starts this server on a copy of `screens/` and drives the web build in Chromium through the app's accessibility tree. It checks:
+
+1. the storefront renders data from the server
+2. `@post` adds to the cart and the screen reloads with the new count
+3. a form posts its fields (the newsletter sign-up)
+4. `@navigate` opens a product page and `@back` returns
+5. checkout posts the form and navigates to the order
+6. editing a `.jot` on the server changes the running app, with no rebuild
+7. the phone layout comes from the same server
+8. with the server stopped, screens come from the cache, and an unseen screen shows the error view
+
+After the build steps above:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium   # once
+node examples/server/e2e.mjs        # SHOTS_DIR=dir keeps the screenshots; E2E_PORT (8790)
+```
+
+CI runs it in the `e2e` job.
