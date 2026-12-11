@@ -9,8 +9,11 @@
 //
 // Environment: PORT (8787), HOST (127.0.0.1), SCREENS_DIR (./screens),
 // WEB_DIR (the example app's build/web), NODE_ENV=production for production errors.
+// HOST=0.0.0.0 makes it reachable from a phone on the same network; it then
+// prints the addresses to open.
 import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createJotlServer, toNodeHandler } from 'jotlang-server'
@@ -82,4 +85,11 @@ for (const { file, diagnostics } of await jotl.check()) {
 
 createServer(toNodeHandler(app)).listen(port, host, () => {
   console.log(`JOTL example server on http://${host}:${port}  (screens: ${screensDir}${dev ? ', development' : ''})`)
+  if (host === '0.0.0.0' || host === '::') {
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .filter((a) => a && a.family === 'IPv4' && !a.internal)
+      .map((a) => a.address)
+    for (const address of lan) console.log(`  on this network: http://${address}:${port}  (app server: http://${address}:${port}/jotl)`)
+  }
 })

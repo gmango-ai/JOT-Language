@@ -32,16 +32,25 @@ Try it: change the heading in `screens/index.jot`, then pull down or reopen the 
 
 ### On a phone
 
-Run the server with `HOST=0.0.0.0` and point the app at it:
+The quickest way needs nothing installed on the phone. Build the web app as above, then run the server on your computer with `HOST=0.0.0.0`:
+
+```bash
+HOST=0.0.0.0 node examples/server/server.mjs
+```
+
+It prints the computer's address on your network, such as `http://192.168.1.20:8787`. Open that address in the phone's browser while the phone is on the same Wi-Fi. If it does not load, allow Node through the computer's firewall for port 8787. Edit a screen in `examples/server/screens` and reload the page on the phone to see the change.
+
+To run the app natively, point it at the same server:
 
 ```bash
 cd flutter/jotl_flutter/example
 flutter create --platforms=android,ios .   # once: adds the platform folders
 flutter run --dart-define=JOTL_SERVER=http://10.0.2.2:8787/jotl     # Android emulator (10.0.2.2 is the host)
 flutter run --dart-define=JOTL_SERVER=http://127.0.0.1:8787/jotl    # iOS simulator
+flutter run --dart-define=JOTL_SERVER=http://192.168.1.20:8787/jotl # a phone on USB: the address the server printed
 ```
 
-Plain HTTP is for development only. Android blocks cleartext traffic by default: allow it in a debug-only manifest (`android/app/src/debug/AndroidManifest.xml`, `android:usesCleartextTraffic="true"` on `<application>`), never in the release one. On a real device use the computer's LAN address. iOS may need `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in a debug configuration. In production, serve over HTTPS.
+Plain HTTP is for development only. Android blocks cleartext traffic by default: allow it in a debug-only manifest (`android/app/src/debug/AndroidManifest.xml`, `android:usesCleartextTraffic="true"` on `<application>`), never in the release one. On a real device, use the address the server prints. iOS may need `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in a debug configuration. In production, serve over HTTPS.
 
 Without `JOTL_SERVER` the app shows the bundled G1 storefront. With it, that bundled screen is the offline fallback for `/` on a first launch with no connection.
 
