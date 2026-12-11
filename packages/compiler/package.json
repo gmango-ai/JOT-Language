@@ -22,6 +22,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./v05": {
+      "types": "./dist/v05/index.d.ts",
+      "import": "./dist/v05.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -37,7 +41,7 @@
   "scripts": {
     "dev": "vite src/playground",
     "build": "npm run build:lib && npm run build:cli",
-    "build:lib": "esbuild src/index.ts --bundle --platform=neutral --format=esm --outfile=dist/index.js --external:chokidar --external:peggy && tsc -p tsconfig.build.json",
+    "build:lib": "esbuild src/index.ts --bundle --platform=neutral --format=esm --outfile=dist/index.js --external:chokidar --external:peggy && esbuild src/v05/index.ts --bundle --platform=neutral --format=esm --outfile=dist/v05.js && tsc -p tsconfig.build.json",
     "build:styles": "node scripts/bundle-styles.mjs",
     "prebuild:cli": "npm run build:styles",
     "build:cli": "esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/jotl.mjs",
