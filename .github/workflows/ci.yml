@@ -24,3 +24,23 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run typecheck
+
+  flutter:
+    name: Flutter renderer (analyze, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter/jotl_flutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.3'
+          cache: true
+
+      - run: flutter --disable-analytics
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

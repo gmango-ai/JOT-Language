@@ -45,6 +45,8 @@ The dialect is chosen by target: `--target html` and the Solid plugin read v0.4;
 | `packages/compiler` | `jotlang` on npm: the compiler, the `jotl` CLI and the v0.4 playground |
 | `packages/solid-jotlang` | Vite plugin compiling v0.4 `.jot` files to Solid components |
 | `packages/lsp`, `packages/vscode-extension` | Language server and VS Code extension (v0.4) |
+| `conformance/cases` | Shared v0.5 corpus: each `.jot` has a committed `.ir.json` or `.diagnostics.json`; the compiler and the Flutter renderer both test against it |
+| `flutter/jotl_flutter` | Flutter package that renders JOTL IR as native widgets |
 | `examples/` | Example projects |
 
 ## Development
@@ -65,7 +67,23 @@ Compile a v0.4 file to HTML (the npm binary is `jotlang`; the standalone release
 npx jotlang compile page.jot -o page.html
 ```
 
-The Flutter renderer and the v0.5 commands (`--target ir`, `jotl check`) are documented here as they land.
+Compile a v0.5 file to IR, or check it and get diagnostics as JSON:
+
+```bash
+npx jotlang compile page.jot --target ir -o page.ir.json
+npx jotlang check page.jot --json
+```
+
+The CLI uses the nearest `jotl.config.jot` above the source file for breakpoints. Regenerate the conformance snapshots after an intended change with `JOTL_UPDATE=1 npx vitest run tests/v05` in `packages/compiler`, and review the diff.
+
+The Flutter renderer needs Flutter 3.47 or later (see D30 in `spec/DECISIONS.md`):
+
+```bash
+cd flutter/jotl_flutter
+flutter pub get
+flutter analyze
+flutter test      # renders every conformance IR at 390, 820 and 1280 px
+```
 
 ## Roadmap
 

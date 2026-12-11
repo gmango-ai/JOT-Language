@@ -3,16 +3,25 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { compile } from './compiler/index'
 import { serve } from './cli/serve'
+import { compileFileToIR, printDiagnostics } from './cli/v05'
 
 function printHelp(): void {
-  console.log(`jotl — compile JOTL to HTML
+  console.log(`jotl — compile JOTL
 
 Usage:
   jotl compile <input.jot> [options]
+  jotl check <input.jot> [--json]
   jotl serve <input.jot> [options]   (alias: server)
 
 compile options:
-  -o, --output <file>   Write HTML to this file (default: stdout)
+  -o, --output <file>   Write the result to this file (default: stdout)
+  -t, --target <name>   html (default; JOTL v0.4) or ir (JOTL v0.5 JSON IR)
+
+check (JOTL v0.5):
+  Reports diagnostics and exits with 1 when there are errors.
+  --json                Print diagnostics as a JSON array on stdout
+
+The v0.5 commands read the nearest jotl.config.jot above the input file.
 
 serve options:
   --host <addr>         Bind address (default: 127.0.0.1)
@@ -24,6 +33,8 @@ Global:
 
 Examples:
   jotl compile page.jot -o page.html
+  jotl compile screen.jot --target ir -o screen.ir.json
+  jotl check screen.jot --json
   jotl serve page.jot --open
 `)
 }
@@ -40,6 +51,10 @@ function main(): void {
     runServe(argv.slice(1))
     return
   }
+  if (command === 'check') {
+    runCheck(argv.slice(1))
+    return
+  }
   if (command !== 'compile') {
     console.error(`Unknown command: ${command}`)
     printHelp()
@@ -54,10 +69,16 @@ function main(): void {
   }
 
   let outPath: string | undefined
+  let target = 'html'
   for (let i = 2; i < argv.length; i += 1) {
     const arg = argv[i] ?? ''
     if (arg === '-o' || arg === '--output') {
       outPath = argv[i + 1]
+      i += 1
+      continue
+    }
+    if (arg === '-t' || arg === '--target') {
+      target = argv[i + 1] ?? ''
       i += 1
       continue
     }
@@ -67,16 +88,45 @@ function main(): void {
     }
   }
 
-  const abs = resolve(process.cwd(), inputPath)
-  const source = readFileSync(abs, 'utf8')
-  const html = compile(source)
+  let output: string
+  if (target === 'html') {
+    const abs = resolve(process.cwd(), inputPath)
+    output = compile(readFileSync(abs, 'utf8'))
+  } else if (target === 'ir') {
+    const result = compileFileToIR(inputPath)
+    printDiagnostics(result, inputPath)
+    if (!result.ir) process.exit(1)
+    output = JSON.stringify(result.ir, null, 2) + '\n'
+  } else {
+    console.error(`Unknown target: ${target} (expected html or ir)`)
+    process.exit(1)
+  }
 
   if (outPath) {
-    writeFileSync(resolve(process.cwd(), outPath), html, 'utf8')
+    writeFileSync(resolve(process.cwd(), outPath), output, 'utf8')
   } else {
-    process.stdout.write(html)
-    if (!html.endsWith('\n')) process.stdout.write('\n')
+    process.stdout.write(output)
+    if (!output.endsWith('\n')) process.stdout.write('\n')
   }
+}
+
+function runCheck(args: string[]): void {
+  const inputPath = args.find((a) => !a.startsWith('-'))
+  const json = args.includes('--json')
+  const unknown = args.find((a) => a.startsWith('-') && a !== '--json')
+  if (unknown) {
+    console.error(`Unknown option: ${unknown}`)
+    process.exit(1)
+  }
+  if (!inputPath) {
+    console.error('Missing input file for check.')
+    process.exit(1)
+  }
+  const result = compileFileToIR(inputPath)
+  if (json) process.stdout.write(JSON.stringify(result.diagnostics, null, 2) + '\n')
+  else if (result.diagnostics.length === 0) console.log(`${inputPath}: no problems`)
+  else printDiagnostics(result, inputPath)
+  process.exit(result.ir ? 0 : 1)
 }
 
 function runServe(args: string[]): void {
