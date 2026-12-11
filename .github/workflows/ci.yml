@@ -26,7 +26,7 @@ jobs:
       - run: npm run typecheck
 
   flutter:
-    name: Flutter renderer (analyze, test)
+    name: Flutter renderer and example (analyze, test)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -44,3 +44,18 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+      - name: Upload golden failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: flutter/jotl_flutter/test/failures/
+          if-no-files-found: ignore
+
+      - name: Example app (analyze, test)
+        working-directory: flutter/jotl_flutter/example
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test

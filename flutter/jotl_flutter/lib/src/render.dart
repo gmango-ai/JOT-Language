@@ -28,22 +28,34 @@ class JotlNodeView extends StatelessWidget {
         child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => scope.emit('press', node), child: w),
       );
     }
-    final Object? label = node.aria['label'];
     if (node.aria['hidden'] == true) {
       w = ExcludeSemantics(child: w);
-    } else if (label is String || node.aria.containsKey('pressed') || node.aria.containsKey('expanded') || node.aria.containsKey('live')) {
-      w = Semantics(
-        container: true,
-        label: label is String ? label : null,
-        toggled: node.aria['pressed'] is bool ? node.aria['pressed']! as bool : null,
-        expanded: node.aria['expanded'] is bool ? node.aria['expanded']! as bool : null,
-        liveRegion: node.aria['live'] == 'polite' || node.aria['live'] == 'assertive',
-        child: w,
-      );
+    } else if (node.tag != 'button') {
+      // Buttons are their own semantics node; `_button` applies `aria.*` inside it.
+      w = _aria(w, container: true);
     }
     final Object? testId = node.data['testid'];
     if (testId != null) w = KeyedSubtree(key: ValueKey<String>('$testId'), child: w);
     return w;
+  }
+
+  /// `aria.label`, `aria.pressed`, `aria.expanded` and `aria.live` as [Semantics].
+  /// With `container: false` they merge into the enclosing node (a button), and
+  /// the label replaces the content's text, as `aria-label` does on the web.
+  Widget _aria(Widget child, {required bool container}) {
+    final Object? label = node.aria['label'];
+    if (label is! String && !node.aria.containsKey('pressed') && !node.aria.containsKey('expanded') && !node.aria.containsKey('live')) {
+      return child;
+    }
+    return Semantics(
+      container: container,
+      label: label is String ? label : null,
+      excludeSemantics: !container && label is String,
+      toggled: node.aria['pressed'] is bool ? node.aria['pressed']! as bool : null,
+      expanded: node.aria['expanded'] is bool ? node.aria['expanded']! as bool : null,
+      liveRegion: node.aria['live'] == 'polite' || node.aria['live'] == 'assertive',
+      child: child,
+    );
   }
 
   Widget _build(BuildContext context, JotlScope scope, double width) {
@@ -228,7 +240,7 @@ class JotlNodeView extends StatelessWidget {
           for (final JotlNode c in node.children)
             if (allowGrow && _grow(c, width) > 0)
               Expanded(flex: (_grow(c, width) * 100).round(), child: JotlNodeView(node: c))
-            else if (row && !_compact.contains(c.tag))
+            else if (row && !_isCompact(c))
               Flexible(child: JotlNodeView(node: c))
             else
               JotlNodeView(node: c),
@@ -261,6 +273,10 @@ class JotlNodeView extends StatelessWidget {
   /// Tags that keep their natural width in a row instead of sharing it.
   static const Set<String> _compact = <String>{'button', 'icon', 'avatar', 'spacer', 'badge'};
 
+  /// A compact tag, or a flex holding only compact children (a group of buttons).
+  static bool _isCompact(JotlNode c) =>
+      _compact.contains(c.tag) || (c.tag == 'flex' && c.children.isNotEmpty && c.children.every(_isCompact));
+
   static double _grow(JotlNode c, double width) {
     final Object? g = c.attr('grow', width);
     return g is num ? g.toDouble() : 0;
@@ -283,7 +299,8 @@ class JotlNodeView extends StatelessWidget {
           top: pad,
           right: pad,
           bottom: pad,
-          child: Align(alignment: position(pin), child: JotlNodeView(node: c)),
+          // Like an absolutely positioned box on the web: as wide as its content, at most the stack.
+          child: Align(alignment: position(pin), child: IntrinsicWidth(child: JotlNodeView(node: c))),
         ));
       }
     }
@@ -314,7 +331,7 @@ class JotlNodeView extends StatelessWidget {
       minimumSize: WidgetStatePropertyAll<Size>(Size(height, height)),
       textStyle: WidgetStatePropertyAll<TextStyle?>(labelStyle?.copyWith(fontWeight: FontWeight.w600)),
     );
-    final Widget label = JotlRichText(spans: node.content ?? const <JotlSpan>[]);
+    final Widget label = _aria(JotlRichText(spans: node.content ?? const <JotlSpan>[]), container: false);
     return switch (node.variant) {
       'primary' => FilledButton(onPressed: onPressed, style: base, child: label),
       'ghost' => TextButton(onPressed: onPressed, style: base, child: label),

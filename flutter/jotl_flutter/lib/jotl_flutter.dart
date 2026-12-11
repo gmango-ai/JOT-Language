@@ -3,6 +3,7 @@
 library;
 
 export 'src/document.dart';
+export 'src/placeholder.dart';
 export 'src/render.dart' show JotlFlow, JotlImage, JotlNodeView;
 export 'src/rich_text.dart' show JotlRichText;
 export 'src/scope.dart';

@@ -8,9 +8,16 @@ Requires Flutter 3.47 or later. The package depends on `material_ui` (see D30 in
 
 ## Usage
 
+The compiler offers two forms. Both render through `JotlView`.
+
 ```bash
+# IR, loaded or received at run time
 npx jotlang compile screen.jot --target ir -o screen.ir.json
+# A Dart file with the IR embedded and a ScreenView widget wrapping JotlView
+npx jotlang compile screen.jot --target flutter-dart -o lib/screen.jot.dart
 ```
+
+With the IR:
 
 ```dart
 import 'package:jotl_flutter/jotl_flutter.dart';
@@ -36,7 +43,11 @@ JotlView(
 | `imageBuilder`, `iconResolver` | Map `src` and icon names to your assets |
 | `scrollable`, `padding`, `width` | Layout of the view itself; `width` overrides the viewport width used for responsive overrides |
 
-`data.testid` on an element becomes a `ValueKey<String>` on its widget, so widget tests can find it with `find.byKey(const ValueKey('cart'))`. `aria.*` attributes become `Semantics`.
+The generated `ScreenView` (named after the file) takes the same options except `document`.
+
+`jotlPlaceholderImage` is an `imageBuilder` for prototypes and tests: a gradient derived from `src` with an icon guessed from the file name, with no network access.
+
+`data.testid` on an element becomes a `ValueKey<String>` on its widget, so widget tests can find it with `find.byKey(const ValueKey('cart'))`. `aria.*` attributes become `Semantics`; on a button, `aria.label` becomes the button's name.
 
 ## Tests
 
@@ -46,4 +57,8 @@ flutter analyze
 flutter test
 ```
 
-The tests render every case in [`conformance/cases`](../../conformance/cases) at 390, 820 and 1280 px and check grid layouts against the rules in the spec.
+The tests render every case in [`conformance/cases`](../../conformance/cases) at 390, 820 and 1280 px and check grid layouts against the rules in the spec. `test/storefront_test.dart` renders [`examples/storefront`](../../examples/storefront) with the SDK's Roboto and Material Icons fonts and compares it with the goldens in `test/goldens` (0.2 % pixel tolerance); update them with `flutter test --update-goldens test/storefront_test.dart`.
+
+## Example
+
+[`example/`](./example) is a Flutter app that shows the storefront, with actions and links reported in a snack bar. `flutter run -d chrome` in that directory starts it.

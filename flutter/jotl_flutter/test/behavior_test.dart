@@ -162,7 +162,11 @@ void main() {
       expect(events.single.event, 'press');
       expect(events.single.action.name, 'addToCart');
       expect(events.single.action.args, <Object?>[42, 'tote']);
-      expect(find.bySemanticsLabel('Add tote'), findsOneWidget);
+      // aria.label names the button itself, replacing its text (no wrapper node).
+      expect(
+        tester.getSemantics(find.descendant(of: byId('add'), matching: find.byType(FilledButton))),
+        isSemantics(label: 'Add tote', isButton: true, hasTapAction: true, isEnabled: true, hasEnabledState: true),
+      );
 
       await tester.tapOnText(find.textRange.ofSubstring('docs'));
       expect(links, <String>['https://example.com/docs']);

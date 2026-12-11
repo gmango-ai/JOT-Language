@@ -390,7 +390,7 @@ A `button` with `type=submit` inside a `form` triggers the form's `on.submit`.
 <
 ```
 
-14.3. **`stack`.** Children overlap on the z-axis, first child at the back. `align` on the stack positions children; a child's `pin` overrides it, and `pin=fill` stretches the child over the stack. The stack is as large as its children without `pin` (D9).
+14.3. **`stack`.** Children overlap on the z-axis, first child at the back. `align` on the stack positions children; a child's `pin` overrides it, and `pin=fill` stretches the child over the stack. The stack is as large as its children without `pin`; a pinned child is as wide as its content, at most the stack (D9).
 
 14.4. **`carousel`.** Horizontally scrollable children (D10).
 

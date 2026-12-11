@@ -59,6 +59,7 @@ class JotlView extends StatelessWidget {
     if (theme.maxContentWidth != null) {
       body = Align(
         alignment: Alignment.topCenter,
+        heightFactor: 1, // as tall as the content, not the space offered
         child: ConstrainedBox(constraints: BoxConstraints(maxWidth: theme.maxContentWidth!), child: body),
       );
     }

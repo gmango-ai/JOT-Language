@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { compile } from './compiler/index'
 import { serve } from './cli/serve'
 import { compileFileToIR, printDiagnostics } from './cli/v05'
+import { irToDart } from './v05/dart'
 
 function printHelp(): void {
   console.log(`jotl — compile JOTL
@@ -15,7 +16,9 @@ Usage:
 
 compile options:
   -o, --output <file>   Write the result to this file (default: stdout)
-  -t, --target <name>   html (default; JOTL v0.4) or ir (JOTL v0.5 JSON IR)
+  -t, --target <name>   html (default; JOTL v0.4), ir (JOTL v0.5 JSON IR) or
+                        flutter-dart (JOTL v0.5: a Dart widget embedding the IR,
+                        rendered with package:jotl_flutter)
 
 check (JOTL v0.5):
   Reports diagnostics and exits with 1 when there are errors.
@@ -34,6 +37,7 @@ Global:
 Examples:
   jotl compile page.jot -o page.html
   jotl compile screen.jot --target ir -o screen.ir.json
+  jotl compile screen.jot --target flutter-dart -o lib/screen.jot.dart
   jotl check screen.jot --json
   jotl serve page.jot --open
 `)
@@ -97,8 +101,13 @@ function main(): void {
     printDiagnostics(result, inputPath)
     if (!result.ir) process.exit(1)
     output = JSON.stringify(result.ir, null, 2) + '\n'
+  } else if (target === 'flutter-dart') {
+    const result = compileFileToIR(inputPath)
+    printDiagnostics(result, inputPath)
+    if (!result.ir) process.exit(1)
+    output = irToDart(result.ir, { sourceName: inputPath })
   } else {
-    console.error(`Unknown target: ${target} (expected html or ir)`)
+    console.error(`Unknown target: ${target} (expected html, ir or flutter-dart)`)
     process.exit(1)
   }
 

@@ -29,13 +29,72 @@ The language is at **v0.5 (draft)**. Work is organised around goal **G1 — Stor
 | Part | Dialect | Status |
 |---|---|---|
 | Spec: [`spec/RULEBOOK.md`](./spec/RULEBOOK.md), [`spec/DECISIONS.md`](./spec/DECISIONS.md) | v0.5 | draft; §1–§16 settled, references, control flow, components and AI profile TBD |
-| v0.5 compiler front-end → JSON IR (`packages/compiler/src/v05`) | v0.5 | in progress (G1) |
-| Flutter renderer (`flutter/jotl_flutter`) | v0.5 | in progress (G1) |
+| v0.5 compiler front-end → JSON IR and Dart (`packages/compiler/src/v05`) | v0.5 | working; covers the settled sections |
+| Flutter renderer (`flutter/jotl_flutter`) and example app | v0.5 | working; every settled tag, goldens of the storefront |
 | HTML compiler, playground, CLI (`packages/compiler`) | v0.4 | legacy, frozen |
 | Solid integration (`packages/solid-jotlang`) | v0.4 | legacy, frozen |
 | Language server (`packages/lsp`), VS Code extension | v0.4 | legacy; moves to v0.5 in G4 |
 
 The dialect is chosen by target: `--target html` and the Solid plugin read v0.4; the IR and Flutter targets read v0.5 and answer v0.4 syntax with a diagnostic naming the replacement (for example `on_press` → `on.press`).
+
+## Getting started (Flutter)
+
+![The storefront example rendered by jotl_flutter at 1280 px](./flutter/jotl_flutter/test/goldens/storefront-1280.png)
+
+The screen above is [`examples/storefront/storefront.jot`](./examples/storefront/storefront.jot), rendered by the example app in [`flutter/jotl_flutter/example`](./flutter/jotl_flutter/example). To run it (Flutter only; the compiled screen is committed):
+
+```bash
+cd flutter/jotl_flutter/example
+flutter pub get
+flutter run -d chrome
+```
+
+For your own app:
+
+0. Build the compiler from this repository with `npm ci && npm run build`. The v0.5 compiler is not on npm yet: the published `jotlang` 0.6 is the v0.4 HTML compiler. Inside the repository, `npx jotlang` runs your build; elsewhere, run `node <repo>/packages/compiler/dist/jotl.mjs`.
+
+1. Write a screen in JOTL and check it. Errors come with line, column and a hint; `--json` gives them as data.
+
+   ```bash
+   npx jotlang check screen.jot
+   ```
+
+2. Compile it. Choose the form by how the screen reaches the app:
+
+   ```bash
+   # A widget compiled into the app: lib/screen.jot.dart defines ScreenView.
+   npx jotlang compile screen.jot --target flutter-dart -o lib/screen.jot.dart
+   # IR to load or receive at run time, for example from a server.
+   npx jotlang compile screen.jot --target ir -o assets/screen.ir.json
+   ```
+
+3. Add the renderer. It is not on pub.dev yet, so depend on it from git:
+
+   ```yaml
+   dependencies:
+     jotl_flutter:
+       git:
+         url: https://github.com/Thaumonaut/JOTL.git
+         path: flutter/jotl_flutter
+   ```
+
+4. Render it, and decide in your code what actions and links do:
+
+   ```dart
+   import 'package:jotl_flutter/jotl_flutter.dart';
+   import 'screen.jot.dart';
+
+   ScreenView(
+     onEvent: (JotlEvent e) => handle(e.action.name, e.action.args, e.value),
+     onLink: (String url, JotlNode node) => navigate(url),
+     imageBuilder: (context, src, node) => Image.network('https://cdn.example.com/$src'),
+   );
+
+   // Or, with IR received at run time:
+   JotlView(document: JotlDocument.parse(irJson), onEvent: ...);
+   ```
+
+The look comes from your app's `ThemeData`; the document only names semantic kinds such as `button.primary` or `card.bordered`. [`flutter/jotl_flutter/README.md`](./flutter/jotl_flutter/README.md) lists every option, and [`spec/ELEMENT_MAPPING_FLUTTER.md`](./spec/ELEMENT_MAPPING_FLUTTER.md) shows which widget each element becomes.
 
 ## Repository
 
@@ -47,7 +106,8 @@ The dialect is chosen by target: `--target html` and the Solid plugin read v0.4;
 | `packages/lsp`, `packages/vscode-extension` | Language server and VS Code extension (v0.4) |
 | `conformance/cases` | Shared v0.5 corpus: each `.jot` has a committed `.ir.json` or `.diagnostics.json`; the compiler and the Flutter renderer both test against it |
 | `flutter/jotl_flutter` | Flutter package that renders JOTL IR as native widgets |
-| `examples/` | Example projects |
+| `examples/` | Example projects; `examples/storefront` is the G1 screen |
+| `flutter/jotl_flutter/example` | Flutter app showing the storefront |
 
 ## Development
 
@@ -67,10 +127,11 @@ Compile a v0.4 file to HTML (the npm binary is `jotlang`; the standalone release
 npx jotlang compile page.jot -o page.html
 ```
 
-Compile a v0.5 file to IR, or check it and get diagnostics as JSON:
+Compile a v0.5 file to IR or to a Dart widget, or check it and get diagnostics as JSON:
 
 ```bash
 npx jotlang compile page.jot --target ir -o page.ir.json
+npx jotlang compile page.jot --target flutter-dart -o lib/page.jot.dart
 npx jotlang check page.jot --json
 ```
 
@@ -82,8 +143,10 @@ The Flutter renderer needs Flutter 3.47 or later (see D30 in `spec/DECISIONS.md`
 cd flutter/jotl_flutter
 flutter pub get
 flutter analyze
-flutter test      # renders every conformance IR at 390, 820 and 1280 px
+flutter test      # renders every conformance IR at 390, 820 and 1280 px, plus storefront goldens
 ```
+
+After changing the renderer's look on purpose, update the goldens with `flutter test --update-goldens test/storefront_test.dart` and review the images. After changing `examples/storefront/storefront.jot`, regenerate its IR and the example app's Dart file with the commands at the top of `packages/compiler/tests/v05/storefront.test.ts`; that test fails while either is out of date.
 
 ## Roadmap
 

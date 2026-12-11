@@ -9,7 +9,7 @@ Colours, fonts and shapes come from the host app's `ThemeData` (D1). Layout cons
 | IR | Flutter |
 |---|---|
 | `on.press` | Buttons and links call it on tap; any other element is wrapped in a `GestureDetector` with a click cursor. The host receives a `JotlEvent` (`event`, `action.name`, `action.args`, `node`, `value`) through `JotlView.onEvent`. |
-| `aria.label`, `aria.pressed`, `aria.expanded`, `aria.live` | `Semantics(label, toggled, expanded, liveRegion)` |
+| `aria.label`, `aria.pressed`, `aria.expanded`, `aria.live` | `Semantics(container: true, label, toggled, expanded, liveRegion)` around the element; on a `button` they go inside the button's own semantics node, and `aria.label` replaces the text as its name (`excludeSemantics`), like `aria-label` on the web |
 | `aria.hidden=true` | `ExcludeSemantics` |
 | `data.testid` | `KeyedSubtree(key: ValueKey<String>(testid))`, so tests can use `find.byKey(ValueKey('…'))` |
 | other `data.*` | available on `JotlNode.data`; not rendered |
@@ -59,12 +59,12 @@ Colours, fonts and shapes come from the host app's `ThemeData` (D1). Layout cons
 | Tag | Widget | Notes |
 |---|---|---|
 | `flex [dir=col]` | `Column(mainAxisSize: min)` | `justify` → `MainAxisAlignment`; `align` → `CrossAxisAlignment` (default stretch); `grow` children become `Expanded(flex: grow × 100)` when the column's height is bounded |
-| `flex [dir=row]` | `Row` | children share the width through `Flexible`, except buttons, icons, avatars, spacers and badges, which keep their natural width; `grow` → `Expanded`; `align=stretch` (default) wraps the row in `IntrinsicHeight` so children share the tallest height |
+| `flex [dir=row]` | `Row` | children share the width through `Flexible`, except buttons, icons, avatars, spacers, badges and flex groups made only of those, which keep their natural width; `grow` → `Expanded`; `align=stretch` (default) wraps the row in `IntrinsicHeight` so children share the tallest height |
 | `flex [dir=row wrap=true]` | `Wrap(spacing: gap, runSpacing: gap)` | `justify` → `WrapAlignment` |
 | `grid.fixed` | `JotlFixedGrid` (custom render object, D31) | tracks: `fixed`, `fixed MIN->MAX` (shrinks toward MIN before overflowing, D8a), `flex N` (weighted, clamped to its range), `auto`, `auto max`; rows default to `auto`; `areas`, `col`/`row` placement and `span`; with a bounded `fill`, `flex` rows share the height and their cells scroll (D8b); placements beyond the current column count are clamped (D32) |
 | `grid.flow` | `JotlFlowGrid` (custom render object) | `cols=N` reduces N while items would be narrower than `theme.minFlowItemWidth` (160) or `"N MIN"`'s MIN (D8c); `fit MIN->MAX` keeps items in range with spare space at the row end (D8g); `span`; equal heights per row; `rows="fixed SIZE"` |
 | `fill` (grids) | `viewport` → the `MediaQuery` height; `parent` → the incoming max height, or content height when unbounded; `SIZE`, `MIN->MAX`, `"SIZE max"` → constraints on the grid's height (D8d) |
-| `stack` | `Stack` | the unpinned children set the size; `align` positions them (default top-left); `pin=POSITION` → `Positioned` + `Align`, inset by `pad`; `pin=fill` → `Positioned.fill` (D9) |
+| `stack` | `Stack` | the unpinned children set the size; `align` positions them (default top-left); `pin=POSITION` → `Positioned` + `Align` + `IntrinsicWidth`, inset by `pad`, so a pinned child is as wide as its content (at most the stack), like an absolutely positioned box on the web; `pin=fill` → `Positioned.fill` (D9) |
 | `carousel` | `Scrollable` + a horizontal viewport + `_CarouselRow` | items size to their content, capped at `theme.carouselItemFraction` (85 %) of the carousel width, or exactly `item-width`; all items take the tallest height (D10) |
 | `carousel.snap` | same, with physics that settle on the nearest item start | |
 | `carousel.paged` | same, with `PageScrollPhysics` (a page is the carousel width) | |
