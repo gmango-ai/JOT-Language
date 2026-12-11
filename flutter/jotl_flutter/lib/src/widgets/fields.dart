@@ -105,6 +105,7 @@ class _JotlFieldState extends State<JotlField> {
           subtitle: help == null ? null : Text(help),
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
         );
       case 'radio':
         field = Column(
@@ -123,7 +124,13 @@ class _JotlFieldState extends State<JotlField> {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   for (final String o in _options)
-                    RadioListTile<String>(value: o, title: Text(o), contentPadding: EdgeInsets.zero, enabled: !disabled),
+                    RadioListTile<String>(
+                      value: o,
+                      title: Text(o),
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      enabled: !disabled,
+                    ),
                 ],
               ),
             ),
@@ -167,6 +174,7 @@ class _JotlFieldState extends State<JotlField> {
           maxLines: textarea ? (rows is num ? rows.toInt() : 3) : 1,
           decoration: InputDecoration(
             labelText: labelText,
+            alignLabelWithHint: textarea,
             hintText: str('placeholder'),
             helperText: help,
             border: const OutlineInputBorder(),

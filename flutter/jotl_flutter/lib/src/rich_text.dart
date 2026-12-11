@@ -47,36 +47,39 @@ class _JotlRichTextState extends State<JotlRichText> {
     );
   }
 
-  InlineSpan _span(BuildContext context, JotlScope scope, JotlSpan span) {
+  /// [tap] is the recognizer of an enclosing link. Flutter only dispatches taps
+  /// to the text span under the pointer, so every text leaf inside a link carries it.
+  InlineSpan _span(BuildContext context, JotlScope scope, JotlSpan span, [GestureRecognizer? tap]) {
     switch (span) {
       case JotlTextSpan(:final String text):
-        return TextSpan(text: text);
+        return TextSpan(text: text, recognizer: tap);
       case JotlRefSpan() || JotlActionSpan() || JotlExprSpan():
         // References are shown as written until data binding exists (D22).
-        return TextSpan(text: span.plainText);
+        return TextSpan(text: span.plainText, recognizer: tap);
       case JotlNodeSpan(:final JotlNode node):
-        return _element(context, scope, node);
+        return _element(context, scope, node, tap);
     }
   }
 
-  List<InlineSpan> _children(BuildContext context, JotlScope scope, JotlNode node) =>
-      <InlineSpan>[for (final JotlSpan s in node.content ?? const <JotlSpan>[]) _span(context, scope, s)];
+  List<InlineSpan> _children(BuildContext context, JotlScope scope, JotlNode node, GestureRecognizer? tap) =>
+      <InlineSpan>[for (final JotlSpan s in node.content ?? const <JotlSpan>[]) _span(context, scope, s, tap)];
 
-  InlineSpan _element(BuildContext context, JotlScope scope, JotlNode node) {
+  InlineSpan _element(BuildContext context, JotlScope scope, JotlNode node, GestureRecognizer? tap) {
     final ThemeData theme = Theme.of(context);
     switch (node.tag) {
       case 'strong':
-        return TextSpan(style: const TextStyle(fontWeight: FontWeight.w700), children: _children(context, scope, node));
+        return TextSpan(style: const TextStyle(fontWeight: FontWeight.w700), children: _children(context, scope, node, tap));
       case 'em':
-        return TextSpan(style: const TextStyle(fontStyle: FontStyle.italic), children: _children(context, scope, node));
+        return TextSpan(style: const TextStyle(fontStyle: FontStyle.italic), children: _children(context, scope, node, tap));
       case 'code':
-        return TextSpan(style: scope.theme.code(context), children: _children(context, scope, node));
+        return TextSpan(style: scope.theme.code(context), children: _children(context, scope, node, tap));
       case 'span':
-        return TextSpan(children: _children(context, scope, node));
+        return TextSpan(children: _children(context, scope, node, tap));
       case 'time':
-        final List<InlineSpan> kids = _children(context, scope, node);
+        final List<InlineSpan> kids = _children(context, scope, node, tap);
         return TextSpan(
           text: kids.isEmpty ? '${node.attrs['value'] ?? ''}' : null,
+          recognizer: kids.isEmpty ? tap : null,
           children: kids.isEmpty ? null : kids,
         );
       case 'break':
@@ -91,8 +94,7 @@ class _JotlRichTextState extends State<JotlRichText> {
         _recognizers.add(recognizer);
         return TextSpan(
           style: TextStyle(color: theme.colorScheme.primary, decoration: TextDecoration.underline),
-          recognizer: recognizer,
-          children: _children(context, scope, node),
+          children: _children(context, scope, node, recognizer),
         );
       case 'badge':
         return WidgetSpan(
@@ -110,7 +112,7 @@ class _JotlRichTextState extends State<JotlRichText> {
           child: JotlAvatar(node: node, inline: true),
         );
       default:
-        return TextSpan(text: node.plainText);
+        return TextSpan(text: node.plainText, recognizer: tap);
     }
   }
 }

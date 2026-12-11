@@ -317,7 +317,7 @@ function trimEdges(nodes: InlineNode[]): InlineNode[] {
   return out
 }
 
-/** Merges adjacent text nodes and collapses whitespace runs (D19). */
+/** Merges adjacent text nodes, collapses whitespace runs (D19) and drops spaces around line breaks. */
 export function normalizeInline(nodes: InlineNode[]): InlineNode[] {
   const out: InlineNode[] = []
   for (const n of nodes) {
@@ -326,9 +326,17 @@ export function normalizeInline(nodes: InlineNode[]): InlineNode[] {
       out[out.length - 1] = { ...prev, value: prev.value + n.value, span: { ...prev.span, endLine: n.span.endLine, endColumn: n.span.endColumn } }
     } else out.push(n)
   }
-  return trimEdges(
-    out.map((n) => (n.kind === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n)),
-  )
+  const collapsed = out.map((n) => (n.kind === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n))
+  // A line break swallows the spaces around it, so the next line does not start with one.
+  for (let i = 0; i < collapsed.length; i += 1) {
+    const n = collapsed[i] as InlineNode
+    if (n.kind !== 'element' || n.tag !== 'break') continue
+    const before = collapsed[i - 1]
+    if (before?.kind === 'text') collapsed[i - 1] = { ...before, value: before.value.replace(/\s+$/, '') }
+    const after = collapsed[i + 1]
+    if (after?.kind === 'text') collapsed[i + 1] = { ...after, value: after.value.replace(/^\s+/, '') }
+  }
+  return trimEdges(collapsed.filter((n) => n.kind !== 'text' || n.value !== ''))
 }
 
 /** Source form of an inline reference node, shown by renderers while references are unresolved (D22). */

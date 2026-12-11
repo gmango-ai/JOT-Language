@@ -80,11 +80,11 @@
       "tag": "text",
       "variant": "body",
       "content": [
-        "A line ",
+        "A line",
         {
           "tag": "break"
         },
-        " break and a ",
+        "break and a ",
         {
           "tag": "time",
           "attrs": {

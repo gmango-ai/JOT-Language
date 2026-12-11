@@ -117,59 +117,63 @@ class _JotlCarouselState extends State<JotlCarousel> {
           if (v < -100) _go(1);
           if (v > 100) _go(-1);
         },
-        child: IndexedStack(index: math.min(_index, math.max(0, _count - 1)), sizing: StackFit.passthrough, children: items),
+        child: _Slides(
+          index: math.min(_index, math.max(0, _count - 1)),
+          children: <Widget>[
+            for (int i = 0; i < items.length; i += 1)
+              TickerMode(enabled: i == _index, child: ExcludeFocus(excluding: i != _index, child: items[i])),
+          ],
+        ),
       );
     } else {
       final Object? itemWidth = node.attr('item-width', width);
-      body = SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      final Widget row = _CarouselRow(
+        gap: theme.spacing(node.attr('gap', width)),
+        fraction: theme.carouselItemFraction,
+        itemWidth: itemWidth is num ? itemWidth.toDouble() : null,
+        offsets: _offsets,
+        children: items,
+      );
+      body = Scrollable(
+        axisDirection: AxisDirection.right,
         controller: _scroll,
         physics: switch (node.variant) {
           'snap' => _SnapPhysics(_offsets),
           'paged' => const PageScrollPhysics(),
           _ => null,
         },
-        child: _CarouselRow(
-          gap: theme.spacing(node.attr('gap', width)),
-          fraction: theme.carouselItemFraction,
-          itemWidth: itemWidth is num ? itemWidth.toDouble() : null,
-          offsets: _offsets,
-          children: items,
-        ),
+        viewportBuilder: (BuildContext context, ViewportOffset offset) => _CarouselViewport(offset: offset, child: row),
       );
     }
 
-    if (controls && _count > 1) {
-      body = Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          body,
-          Positioned(left: 4, child: _arrow(context, Icons.chevron_left, 'Previous', () => _go(-1))),
-          Positioned(right: 4, child: _arrow(context, Icons.chevron_right, 'Next', () => _go(1))),
-        ],
-      );
-    }
-    if (indicators && _count > 1) {
+    // Controls and indicators sit in a bar under the items, so they never cover content.
+    final bool showControls = controls && _count > 1;
+    final bool showIndicators = indicators && _count > 1;
+    if (showControls || showIndicators) {
       final ColorScheme scheme = Theme.of(context).colorScheme;
       body = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
+        spacing: 4,
         children: <Widget>[
           body,
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             spacing: 6,
             children: <Widget>[
-              for (int i = 0; i < _count; i += 1)
-                Container(
-                  width: i == _index ? 18 : 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: i == _index ? scheme.primary : scheme.outlineVariant,
-                    borderRadius: BorderRadius.circular(4),
+              if (showControls) _arrow(Icons.chevron_left, 'Previous', () => _go(-1)),
+              if (showIndicators)
+                for (int i = 0; i < _count; i += 1)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: i == _index ? 18 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: i == _index ? scheme.primary : scheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
-                ),
+              if (showControls) _arrow(Icons.chevron_right, 'Next', () => _go(1)),
             ],
           ),
         ],
@@ -178,15 +182,8 @@ class _JotlCarouselState extends State<JotlCarousel> {
     return Semantics(container: true, label: 'Carousel, item ${_index + 1} of $_count', child: body);
   }
 
-  Widget _arrow(BuildContext context, IconData icon, String label, VoidCallback onTap) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surface.withValues(alpha: 0.85),
-      shape: const CircleBorder(),
-      elevation: 1,
-      child: IconButton(icon: Icon(icon), tooltip: label, onPressed: onTap),
-    );
-  }
+  Widget _arrow(IconData icon, String label, VoidCallback onTap) =>
+      IconButton(icon: Icon(icon), tooltip: label, onPressed: onTap, visualDensity: VisualDensity.compact);
 }
 
 /// Start offsets of carousel items, written during layout and read by snapping.
@@ -243,7 +240,7 @@ class _CarouselRow extends MultiChildRenderObjectWidget {
 
   @override
   void updateRenderObject(BuildContext context, _RenderCarouselRow renderObject) {
-    renderObject.visibleWidth = MediaQuery.sizeOf(context).width;
+    renderObject.fallbackWidth = MediaQuery.sizeOf(context).width;
     renderObject.configure(this);
   }
 }
@@ -252,9 +249,13 @@ class _RowParentData extends ContainerBoxParentData<RenderBox> {}
 
 class _RenderCarouselRow extends RenderBox
     with ContainerRenderObjectMixin<RenderBox, _RowParentData>, RenderBoxContainerDefaultsMixin<RenderBox, _RowParentData> {
-  _RenderCarouselRow(this.visibleWidth);
+  _RenderCarouselRow(this.fallbackWidth);
 
-  double visibleWidth;
+  /// Used for the width cap when the carousel's own width is unknown (unbounded parent).
+  double fallbackWidth;
+
+  /// The carousel's visible width: [_CarouselViewport] passes it as the minimum width.
+  double _visibleWidth(BoxConstraints c) => c.minWidth > 0 && c.minWidth.isFinite ? c.minWidth : fallbackWidth;
   double _gap = 0;
   double _fraction = 0.85;
   double? _itemWidth;
@@ -273,19 +274,19 @@ class _RenderCarouselRow extends RenderBox
     if (child.parentData is! _RowParentData) child.parentData = _RowParentData();
   }
 
-  double _widthOf(RenderBox child) {
+  double _widthOf(RenderBox child, double visible) {
     if (_itemWidth != null) return _itemWidth!;
-    final double cap = visibleWidth * _fraction;
-    return math.min(child.getMaxIntrinsicWidth(double.infinity), cap);
+    return math.min(child.getMaxIntrinsicWidth(double.infinity), visible * _fraction);
   }
 
   @override
   void performLayout() {
     final List<(RenderBox, double)> items = <(RenderBox, double)>[];
+    final double visible = _visibleWidth(constraints);
     double height = 0;
     RenderBox? child = firstChild;
     while (child != null) {
-      final double w = _widthOf(child);
+      final double w = _widthOf(child, visible);
       child.layout(BoxConstraints(minWidth: w, maxWidth: w), parentUsesSize: true);
       height = math.max(height, child.size.height);
       items.add((child, w));
@@ -309,7 +310,7 @@ class _RenderCarouselRow extends RenderBox
     double h = 0;
     RenderBox? child = firstChild;
     while (child != null) {
-      h = math.max(h, child.getMaxIntrinsicHeight(_widthOf(child)));
+      h = math.max(h, child.getMaxIntrinsicHeight(_widthOf(child, fallbackWidth)));
       child = childAfter(child);
     }
     return h;
@@ -324,7 +325,7 @@ class _RenderCarouselRow extends RenderBox
     int n = 0;
     RenderBox? child = firstChild;
     while (child != null) {
-      w += _widthOf(child);
+      w += _widthOf(child, fallbackWidth);
       n += 1;
       child = childAfter(child);
     }
@@ -343,4 +344,262 @@ class _RenderCarouselRow extends RenderBox
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => defaultHitTestChildren(result, position: position);
+}
+
+/// Horizontal viewport for carousel rows. Unlike a plain horizontal scroll view it
+/// passes its own width to the row as `minWidth`, so items can be capped at a
+/// fraction of the carousel rather than of the screen (D10).
+class _CarouselViewport extends SingleChildRenderObjectWidget {
+  const _CarouselViewport({required this.offset, required super.child});
+
+  final ViewportOffset offset;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderCarouselViewport(offset);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderCarouselViewport renderObject) => renderObject.offset = offset;
+}
+
+class _RenderCarouselViewport extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
+  _RenderCarouselViewport(this._offset);
+
+  ViewportOffset _offset;
+  final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
+
+  set offset(ViewportOffset value) {
+    if (value == _offset) return;
+    if (attached) _offset.removeListener(markNeedsPaint);
+    _offset = value;
+    if (attached) _offset.addListener(markNeedsPaint);
+    markNeedsLayout();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _offset.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _offset.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
+  }
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  double get _overflow => child == null ? 0 : math.max(0, child!.size.width - size.width);
+
+  Offset get _paintOffset => Offset(-_offset.pixels.clamp(0.0, _overflow), 0);
+
+  BoxConstraints _childConstraints(BoxConstraints c) => BoxConstraints(
+        minWidth: c.hasBoundedWidth ? c.maxWidth : 0,
+        minHeight: c.minHeight,
+        maxHeight: c.maxHeight,
+      );
+
+  @override
+  void performLayout() {
+    final RenderBox? c = child;
+    if (c == null) {
+      size = constraints.smallest;
+    } else {
+      c.layout(_childConstraints(constraints), parentUsesSize: true);
+      size = constraints.constrain(Size(constraints.hasBoundedWidth ? constraints.maxWidth : c.size.width, c.size.height));
+    }
+    _offset.applyViewportDimension(size.width);
+    _offset.applyContentDimensions(0, _overflow);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final RenderBox? c = child;
+    if (c == null) return;
+    if (_overflow <= 0) {
+      _clip.layer = null;
+      context.paintChild(c, offset);
+      return;
+    }
+    _clip.layer = context.pushClipRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      (PaintingContext context, Offset offset) => context.paintChild(c, offset + _paintOffset),
+      oldLayer: _clip.layer,
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) => transform.translateByDouble(_paintOffset.dx, 0, 0, 1);
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) => _overflow > 0 ? Offset.zero & size : null;
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final RenderBox? c = child;
+    if (c == null || !(Offset.zero & size).contains(position)) return false;
+    return result.addWithPaintOffset(
+      offset: _paintOffset,
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset transformed) => c.hitTest(result, position: transformed),
+    );
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => 0;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => child?.getMaxIntrinsicWidth(height) ?? 0;
+
+  @override
+  double computeMinIntrinsicHeight(double width) => child?.getMinIntrinsicHeight(double.infinity) ?? 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => child?.getMaxIntrinsicHeight(double.infinity) ?? 0;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final Size childSize = child?.getDryLayout(_childConstraints(constraints)) ?? Size.zero;
+    return constraints.constrain(Size(constraints.hasBoundedWidth ? constraints.maxWidth : childSize.width, childSize.height));
+  }
+}
+
+/// Slideshow body: every slide is laid out at the full width and the height of
+/// the tallest slide (D10); only the slide at [index] is painted, hit-tested
+/// and exposed to semantics.
+class _Slides extends MultiChildRenderObjectWidget {
+  const _Slides({required this.index, required super.children});
+
+  final int index;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSlides(index);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSlides renderObject) => renderObject.index = index;
+}
+
+class _SlideParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderSlides extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, _SlideParentData>, RenderBoxContainerDefaultsMixin<RenderBox, _SlideParentData> {
+  _RenderSlides(this._index);
+
+  int _index;
+  set index(int value) {
+    if (value == _index) return;
+    _index = value;
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  RenderBox? get _current {
+    RenderBox? child = firstChild;
+    for (int i = 0; child != null && i < _index; i += 1) {
+      child = childAfter(child);
+    }
+    return child;
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _SlideParentData) child.parentData = _SlideParentData();
+  }
+
+  double _width(BoxConstraints c) {
+    if (c.hasBoundedWidth) return c.maxWidth;
+    double w = 0;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      w = math.max(w, child.getMaxIntrinsicWidth(double.infinity));
+      child = childAfter(child);
+    }
+    return c.constrainWidth(w);
+  }
+
+  @override
+  void performLayout() {
+    final double width = _width(constraints);
+    double height = 0;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      child.layout(BoxConstraints(minWidth: width, maxWidth: width, maxHeight: constraints.maxHeight), parentUsesSize: true);
+      height = math.max(height, child.size.height);
+      child = childAfter(child);
+    }
+    height = constraints.constrainHeight(height);
+    child = firstChild;
+    while (child != null) {
+      child.layout(BoxConstraints.tight(Size(width, height)));
+      child = childAfter(child);
+    }
+    size = Size(width, height);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final RenderBox? c = _current;
+    if (c != null) context.paintChild(c, offset);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      _current?.hitTest(result, position: position) ?? false;
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    final RenderBox? c = _current;
+    if (c != null) visitor(c);
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    double w = 0;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      w = math.max(w, child.getMinIntrinsicWidth(height));
+      child = childAfter(child);
+    }
+    return w;
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    double w = 0;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      w = math.max(w, child.getMaxIntrinsicWidth(height));
+      child = childAfter(child);
+    }
+    return w;
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) => computeMaxIntrinsicHeight(width);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) {
+    double h = 0;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      h = math.max(h, child.getMaxIntrinsicHeight(width));
+      child = childAfter(child);
+    }
+    return h;
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final double width = constraints.hasBoundedWidth ? constraints.maxWidth : computeMaxIntrinsicWidth(double.infinity);
+    return constraints.constrain(Size(width, computeMaxIntrinsicHeight(width)));
+  }
 }
