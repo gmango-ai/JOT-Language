@@ -92,7 +92,6 @@ class _JotlRichTextState extends State<JotlRichText> {
         return TextSpan(
           style: TextStyle(color: theme.colorScheme.primary, decoration: TextDecoration.underline),
           recognizer: recognizer,
-          semanticsLabel: node.plainText,
           children: _children(context, scope, node),
         );
       case 'badge':

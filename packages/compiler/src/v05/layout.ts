@@ -5,10 +5,15 @@
 import type { Literal } from './ast'
 import { REM_PX } from './literals'
 
-export type Result<T> = { ok: true; value: T } | { ok: false; message: string; hint?: string }
+export type Result<T> = { ok: true; value: T } | { ok: false; message: string; hint?: string; code?: string }
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value })
-const err = (message: string, hint?: string): Result<never> => (hint ? { ok: false, message, hint } : { ok: false, message })
+const err = (message: string, hint?: string, code?: string): Result<never> => ({
+  ok: false,
+  message,
+  ...(hint ? { hint } : {}),
+  ...(code ? { code } : {}),
+})
 
 export type Track =
   | { kind: 'fixed'; size: number }
@@ -122,14 +127,14 @@ export function parseAreas(lit: Literal): Result<(string | null)[][]> {
     .map((l) => l.trim())
     .filter((l) => l !== '')
     .map((l) => l.split(/\s+/))
-  if (rows.length === 0) return err('`areas` is empty.')
+  if (rows.length === 0) return err('`areas` is empty.', undefined, 'invalid-areas')
   for (const row of rows) {
     for (const cell of row) {
-      if (cell !== '.' && !/^[A-Za-z_][\w-]*$/.test(cell)) return err(`\`${cell}\` is not an area name.`, 'Area names are words; use `.` for an empty cell.')
+      if (cell !== '.' && !/^[A-Za-z_][\w-]*$/.test(cell)) return err(`\`${cell}\` is not an area name.`, 'Area names are words; use `.` for an empty cell.', 'invalid-areas')
     }
   }
   const width = (rows[0] as string[]).length
-  if (rows.some((r) => r.length !== width)) return err('Every row of `areas` needs the same number of cells.')
+  if (rows.some((r) => r.length !== width)) return err('Every row of `areas` needs the same number of cells.', undefined, 'invalid-areas')
   const boxes = new Map<string, { r0: number; r1: number; c0: number; c1: number; n: number }>()
   rows.forEach((row, r) =>
     row.forEach((cell, c) => {
@@ -146,7 +151,7 @@ export function parseAreas(lit: Literal): Result<(string | null)[][]> {
     }),
   )
   for (const [name, b] of boxes) {
-    if (b.n !== (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1)) return err(`Area \`${name}\` is not a rectangle.`, 'Each name must cover a rectangular block of cells.')
+    if (b.n !== (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1)) return err(`Area \`${name}\` is not a rectangle.`, 'Each name must cover a rectangular block of cells.', 'invalid-areas')
   }
   return ok(rows.map((r) => r.map((c) => (c === '.' ? null : c))))
 }

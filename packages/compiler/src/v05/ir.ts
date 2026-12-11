@@ -17,6 +17,7 @@ import {
   parseTracks,
 } from './layout'
 import { normalizeInline } from './inline'
+import { REM_PX } from './literals'
 import {
   ALL_EVENTS,
   ARIA_ATTRS,
@@ -462,9 +463,10 @@ class Builder {
         this.diags.error('unknown-attribute', `\`${a.key}\` has more than one dot.`, a.keySpan, 'Write `data.name`.')
         return
       }
+      if (a.value.type === 'invalid') return // already reported by the attribute lexer
       const v = primitive(a.value)
       if (v === undefined) {
-        this.diags.error('invalid-value', '`data.*` values are text, numbers or true/false.', a.valueSpan)
+        this.diags.error('invalid-value', '`data.*` values are text, numbers or true/false.', a.valueSpan, 'References and actions are not allowed in `data.*`.')
         return
       }
       ;(node.data ??= {})[a.name] = v
@@ -493,6 +495,7 @@ class Builder {
         this.diags.error('unknown-attribute', `\`${tag}\` has no \`${a.key}\` event.`, a.keySpan, `\`${a.key}\` belongs to ${owner}.`)
         return
       }
+      if (a.value.type === 'invalid') return
       if (a.value.type !== 'action') {
         this.diags.error('invalid-value', `\`${a.key}\` takes an action such as \`@save\`.`, a.valueSpan, `Write \`${a.key}=@${a.name === 'press' ? 'handlePress' : 'handle'}\`.`)
         return
@@ -547,6 +550,13 @@ class Builder {
     if (px) return Number(px[1])
     const known = this.breakpoints[bp.raw]
     if (known !== undefined) return known
+    const unit = /^(\d+(?:\.\d+)?)(r?em|vw|vh|%|pt|cm|mm|in)$/.exec(bp.raw)
+    if (unit) {
+      const n = Number(unit[1])
+      const hint = unit[2] === 'em' || unit[2] === 'rem' ? `Write \`^${n * REM_PX}px\` (1${unit[2]} = ${REM_PX}px).` : 'Write a pixel width such as `^768px`.'
+      this.diags.error('invalid-value', `Breakpoint widths are in px, not \`${unit[2]}\`.`, bp.span, hint)
+      return undefined
+    }
     const names = Object.keys(this.breakpoints)
     const guess = closest(bp.raw, names)
     const hint =
@@ -566,11 +576,11 @@ class Builder {
   private value(a: AttrNode, spec: AttrSpec, parent: Ctx): IRValue | undefined {
     const lit = a.value
     if (lit.type === 'invalid') return undefined // already reported by the attribute lexer
-    const fail = (message: string, hint?: string): undefined => {
-      this.diags.error('invalid-value', message, a.valueSpan, hint)
+    const fail = (message: string, hint?: string, code = 'invalid-value'): undefined => {
+      this.diags.error(code, message, a.valueSpan, hint)
       return undefined
     }
-    const from = <T extends IRValue>(r: Result<T>): T | undefined => (r.ok ? r.value : fail(r.message, r.hint))
+    const from = <T extends IRValue>(r: Result<T>): T | undefined => (r.ok ? r.value : fail(r.message, r.hint, r.code))
     const key = a.key
 
     if (spec.kind === 'bind') {

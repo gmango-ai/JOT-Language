@@ -36,16 +36,28 @@ export function parseAttrList(src: SourceText, start: number, limit: number, dia
     }
     if (text[i] === ']') return { attrs, end: i + 1, closed: true }
 
+    // A later line that starts with a structural sigil means the `]` was forgotten:
+    // stop at the end of the previous line instead of reading the rest of the file.
+    if ('<>!-`'.includes(text[i] as string)) {
+      let ls = i
+      while (ls > 0 && text[ls - 1] !== '\n') ls -= 1
+      if (ls > start && text.slice(ls, i).trim() === '') {
+        diags.error('unclosed-attributes', 'The attribute list is not closed with `]`.', src.span(start), 'Add `]` after the last attribute.')
+        return { attrs, end: ls - 1, closed: false }
+      }
+    }
+
     const entryStart = i
 
     if (text[i] === '^') {
       const end = scanToken(text, i, limit)
-      const raw = text.slice(i, end)
+      const raw = text.slice(i, end).replace(/^\^\(([^)]*)\)/, '^$1')
+      const prev = attrs.length > 0 ? (attrs[attrs.length - 1] as AttrNode).key : 'attr'
       diags.error(
         'legacy-syntax',
-        `\`${raw}\` does not name the attribute it overrides.`,
+        `\`${text.slice(i, end)}\` does not name the attribute it overrides.`,
         src.span(i, end),
-        'v0.5 overrides name their attribute: write `cols=1 cols^768px=2`, not `cols=1 ^(768px)=2`.',
+        `v0.5 overrides name their attribute: write \`${prev}${raw}\`.`,
       )
       i = end
       continue
@@ -99,9 +111,13 @@ export function parseAttrList(src: SourceText, start: number, limit: number, dia
 
     // `key = value` with spaces: report, then read the value anyway.
     let j = i
+    let spaced = false
     while (isSpace(text[j])) j += 1
     if (j > i && text[j] === '=') {
-      diags.error('invalid-syntax', 'Spaces are not allowed around `=` in attributes.', src.span(i, j + 1), `Write \`${key}=…\`.`)
+      let k = j + 1
+      while (isSpace(text[k])) k += 1
+      diags.error('invalid-syntax', 'Spaces are not allowed around `=` in attributes.', src.span(i, k), `Write \`${key}=…\`.`)
+      spaced = true
       i = j
     }
 
@@ -112,19 +128,26 @@ export function parseAttrList(src: SourceText, start: number, limit: number, dia
       let k = i
       while (isSpace(text[k])) k += 1
       if (k > i && k < limit && text[k] !== ']' && text[k] !== '\n') {
-        diags.error('invalid-syntax', 'Spaces are not allowed around `=` in attributes.', src.span(i - 1, k), `Write \`${key}=…\`.`)
+        if (!spaced) diags.error('invalid-syntax', 'Spaces are not allowed around `=` in attributes.', src.span(i - 1, k), `Write \`${key}=…\`.`)
         i = k
       }
       valueStart = i
       const c = text[i]
       if (c === '"' || c === "'") {
         const r = readString(text, i, limit)
-        if (!r.closed) {
+        if (r.closed) {
+          value = { type: 'string', value: r.value }
+          i = r.end
+        } else {
+          // Recover: assume the string ends before the first `]` on its line, or at the line end,
+          // so one missing quote does not swallow the rest of the file.
           diags.error('unclosed-string', 'The string is not closed.', src.span(i), `Add the closing ${c}.`)
-          return { attrs, end: limit, closed: false }
+          const lineEnd = Math.min(src.lineEnd(i), limit)
+          const bracket = text.indexOf(']', i)
+          const end = bracket >= 0 && bracket < lineEnd ? bracket : lineEnd
+          value = { type: 'invalid', raw: text.slice(i, end), reason: 'unclosed string' }
+          i = end
         }
-        value = { type: 'string', value: r.value }
-        i = r.end
       } else if (i >= limit || isWs(c) || c === ']') {
         diags.error('invalid-value', `\`${key}=\` has no value.`, src.span(entryStart, i), `Write \`${key}=value\`, or \`${key}\` alone for true.`)
         value = { type: 'invalid', raw: '', reason: 'missing value' }

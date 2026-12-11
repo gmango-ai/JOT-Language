@@ -445,7 +445,7 @@ Attributes: `cols`, `rows`, `areas`, `gap`, `gap-row`, `gap-col`, `fill`, `pad`.
 < grid.fixed
 ```
 
-**Placement** on children: `col=N`, `col=N->M`, `row=N`, `row=N->M` (1-based, inclusive: `col=2->4` covers columns 2, 3 and 4), `area=NAME`, `span=N` (columns from the automatic position) or `span=full`. Children without placement fill the next free cells row by row. A placement outside the declared columns is `placement-out-of-range`; an `area` not in `areas` is `unknown-area`.
+**Placement** on children: `col=N`, `col=N->M`, `row=N`, `row=N->M` (1-based, inclusive: `col=2->4` covers columns 2, 3 and 4), `area=NAME`, `span=N` (columns from the automatic position) or `span=full`. Children without placement fill the next free cells row by row. A `col` placement beyond the largest column count at any breakpoint is `placement-out-of-range`; at a width where the grid has fewer columns, the placement is clamped to the last column (D32). An `area` not in `areas` is `unknown-area`.
 
 ### 15.2 `grid.flow`
 
@@ -534,6 +534,7 @@ Flutter widget mapping: `spec/ELEMENT_MAPPING_FLUTTER.md`.
 | `unknown-directive` / `unsupported-directive` | directive name not in v0.5 / reserved (§2.3) |
 | `missing-document` / `duplicate-directive` | no `>> document:` / a second `document` or `config` |
 | `missing-colon` | opener without `:` |
+| `invalid-syntax` | other malformed syntax: a stray token in an attribute list, spaces around `=`, a missing variant name after `.` |
 | `unclosed-block` / `unclosed-directive` / `unclosed-inline` / `unclosed-string` / `unclosed-attributes` / `unclosed-fence` / `unclosed-comment` | something opened is never closed |
 | `unexpected-closer` / `mismatched-closer` | closer with nothing open / naming the wrong element |
 | `structural-in-text` | text starting with a structural sigil (§9.5) |
@@ -544,7 +545,7 @@ Flutter widget mapping: `spec/ELEMENT_MAPPING_FLUTTER.md`.
 | `unknown-breakpoint` / `not-responsive` | §12.5 |
 | `legacy-syntax` | a v0.4 form, with the v0.5 replacement (D2) |
 | `block-in-inline` / `item-not-allowed` / `invalid-child` | content-model violations (§7, §10) |
-| `invalid-track` / `unknown-area` / `invalid-areas` / `placement-out-of-range` | grid errors (§15) |
+| `unknown-area` / `invalid-areas` / `placement-out-of-range` | grid errors (§15); a malformed track is `invalid-value` |
 | `cell-count` | table row with a different number of cells from `headers` |
 | `invalid-config` | §16 |
 

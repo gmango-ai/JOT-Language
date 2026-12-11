@@ -628,9 +628,11 @@ class Parser {
     }
     while (isSpace(this.text[j])) j += 1
     let attrs: AttrNode[] = []
+    let attrsClosed = true
     if (this.text[j] === '[') {
       const r = parseAttrList(this.src, j, this.text.length, this.diags)
       attrs = r.attrs
+      attrsClosed = r.closed
       j = r.end
       while (isSpace(this.text[j])) j += 1
     }
@@ -658,7 +660,7 @@ class Parser {
     if (this.text[j] === ':') {
       j += 1
       node.span = this.src.span(start, j)
-    } else {
+    } else if (attrsClosed) {
       this.diags.error('missing-colon', `\`> ${label}\` needs \`:\` before its content.`, this.src.span(start, j), `Write \`> ${label}: … <\`, or \`> ${label}:\` with the content on the next lines.`)
     }
     this.i = j
@@ -710,7 +712,25 @@ class Parser {
       }
       p = le + 1
     }
-    if (!closed) this.diags.error('unclosed-fence', 'The fenced code block is not closed with ```` ``` ````.', span)
+    if (!closed) {
+      this.diags.error('unclosed-fence', 'The fenced code block is not closed with ```` ``` ````.', span, 'Add ```` ``` ```` on its own line after the code.')
+      // Recover: end the code at the first line indented less than the fence, or at a directive
+      // closer, so the rest of the document is still parsed.
+      let q = openEnd + 1
+      let kept = 0
+      while (q < this.text.length) {
+        const le = this.src.lineEnd(q)
+        const line = this.text.slice(q, le)
+        const lineIndent = line.length - line.trimStart().length
+        if ((line.trim() !== '' && lineIndent < indent) || /^\s*<<(\s+[\w-]+)?\s*(%.*)?$/.test(line)) break
+        kept += 1
+        q = le + 1
+      }
+      if (q < this.text.length) {
+        lines.length = kept
+        p = q
+      }
+    }
     this.i = Math.min(p, this.text.length)
     const node: BlockChild = { kind: 'codeblock', code: lines.join('\n'), span }
     if (info) node.lang = info
