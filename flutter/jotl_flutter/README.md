@@ -57,7 +57,7 @@ flutter analyze
 flutter test
 ```
 
-The tests render every case in [`conformance/cases`](../../conformance/cases) at 390, 820 and 1280 px and check grid layouts against the rules in the spec. `test/storefront_test.dart` renders [`examples/storefront`](../../examples/storefront) with the SDK's Roboto and Material Icons fonts and compares it with the goldens in `test/goldens` (0.2 % pixel tolerance); update them with `flutter test --update-goldens test/storefront_test.dart`.
+The tests render every case in [`conformance/cases`](../../conformance/cases) at 390, 820 and 1280 px and check grid layouts against the rules in the spec. `test/storefront_test.dart` renders [`examples/storefront`](../../examples/storefront) with the SDK's Roboto and Material Icons fonts and compares it with the goldens in `test/goldens` (0.2 % pixel tolerance; Linux only, as in CI); update them with `flutter test --update-goldens test/storefront_test.dart`.
 
 ## Example
 

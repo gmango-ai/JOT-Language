@@ -89,6 +89,6 @@ void main() {
       } finally {
         debugDisableShadows = true;
       }
-    });
+    }, skip: !Platform.isLinux); // the goldens come from Linux (as in CI); other platforms rasterize text differently
   }
 }
