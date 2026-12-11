@@ -202,7 +202,7 @@ Inside running text `%` is literal: `> text: 50% off today <` is plain text. `%{
 | `@name` / `@name(args)` | action reference |
 | `{expression}` | computed value |
 
-A path is `name(.name)*` where a name is `[a-zA-Z_][a-zA-Z0-9_]*`. A sigil must not follow a letter, digit or `_` and must be followed by a letter or `_` (D19), so `R&D`, `ada@example.com` and `$48` are plain text. In v0.5 references are parsed and carried unresolved (§17).
+A path is a name followed by any number of `.name` or `.N` segments, where a name is `[a-zA-Z_][a-zA-Z0-9_]*` and `N` is a list index (`&items.0.title`). A sigil must not follow a letter, digit or `_` and must be followed by a letter or `_` (D19), so `R&D`, `ada@example.com` and `$48` are plain text. Rendered with data, references become values (§17); compiled without data, they are carried in the IR unresolved (D22, D37).
 
 9.5. **Structural sigils in text.** Text that begins with `>`, `!>`, `>>` or `<<` (for example after a single-line opener's colon) is `structural-in-text`; escape the sigil to mean it literally.
 
@@ -255,7 +255,7 @@ A block or void element inside an inline-model tag is `block-in-inline`.
 | range | `2->4`, `250px->400px` |
 | reference | `&user.name`, `$product.id` |
 | action | `@addToCart`, `@addToCart($product.id, 1)` |
-| expression | `{&count + 1}` |
+| expression | `{&count > 0}`, `{&user.nickname \|\| "Guest"}` |
 
 Any other unquoted text is `invalid-value` with the hint to quote it. Whether a value fits an attribute (`gap=banana`) is checked against the tag's vocabulary (§13).
 
@@ -493,13 +493,86 @@ Items flow in source order and wrap into rows. Attributes: `cols`, `rows`, `gap`
 
 ---
 
-## 17. References and reactivity — **TBD**
+## 17. Data and references
 
-v0.5 parses references (§9.4, §12.3) and carries them in the IR unresolved; the Flutter renderer shows their source text (D22). G2 will define the data context, path grammar, actions with arguments, `bind`, and the expression grammar. There is no client-side script.
+A document can be a **template**: the server renders it with data for each request and sends plain IR to the app (D37). The app never sees references, loops or conditions, only their results. There is no client-side script.
 
-## 18. Control flow — **TBD**
+17.1. **Rendering.** `compileTemplate(source).render(data)` (or `jotl compile --target ir --data data.json`) resolves every reference, expression, `~ for` and `~ if`, then validates the result like any other document. The template is checked once without data (§17.7); each render checks only what depends on the data. Compiled without data, references stay unresolved (D22) and control flow is `needs-data`.
 
-The draft's direction is `~ if (&cond):` / `~ else:` / `~<`, `~ for (&items as $item):` / `~<`, and `~ async`. In v0.5 any line starting with `~` is `not-yet-supported`.
+17.2. **Data references** (D33). `&path` reads the data object passed to `render`: `&user.name`, `&items.0.title`. Only the data's own fields are visible. `.length` gives the size of a list or text.
+
+- A missing field is `unresolved-reference`, with the closest field name as a hint.
+- `null` renders as empty text. An attribute whose value is `null` is left out, as if it were not written.
+- A list or object where text goes is `invalid-value`; loop over a list with `~ for` and reference an object's fields.
+- **Values are never parsed as markup.** A string from the data becomes one text run or one attribute value, whatever it contains: `> button [...]: x <`, `**bold**`, `&secret` and `<<` all stay literal text.
+
+17.3. **Values in attributes.** An attribute may take a reference or expression wherever it takes a value, except `bind` (§17.6). The value from the data must suit the attribute: a number or a numeric string for a number (`cols=&layout.columns`), a token such as `"md"` or `"12px"` for spacing and lengths, `true`/`false` for a boolean. Anything else is `invalid-value` at the reference.
+
+17.4. **Expressions** (D36). `{…}` in content or as an attribute value, and the condition of `~ if (…)`:
+
+| Form | Meaning |
+|---|---|
+| `"text"`, `'text'`, `3`, `-2.5`, `true`, `false`, `null` | literals |
+| `&path`, `$path` | references |
+| `!a` | not |
+| `a && b`, `a \|\| b` | and, or; the result is the deciding value, so `{&user.nickname \|\| "Guest"}` gives a default |
+| `a == b`, `a != b` | strict equality: `3 == "3"` is false |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | between two numbers or two texts; anything else is an error |
+| `cond ? a : b` | choice; only the chosen side is evaluated |
+| `( … )` | grouping |
+
+Precedence, loosest first: `? :`, `||`, `&&`, comparisons (which do not chain), `!`. **Falsy** values are `false`, `null`, `0`, `""` and the empty list; everything else is truthy. There are no function calls and no arithmetic: the server's data loader formats and computes values (`"priceLabel": "$48"`), which keeps templates declarative and safe to send to models. A value shown as text is written as JSON would write it (`true`, `3`).
+
+17.5. **Actions.** `@name` and `@name(args)` in `on.*` attributes and inline in text (§9.4). Arguments are literals, references or expressions; references are resolved when rendered, so `@post("/cart/add", $product.id)` reaches the app as `{"action": "post", "args": ["/cart/add", "tote"]}`. The following names are **built in** (D38): the app performs them without host code, and their arguments are checked at compile time and again with the rendered values.
+
+| Action | Arguments | The app |
+|---|---|---|
+| `@navigate(path)` | a path on the same server: starts with `/`, not `//` | fetches and pushes that screen |
+| `@back` | none | pops the current screen |
+| `@reload` | none | fetches the current screen again |
+| `@open(url)` | an `https:`, `http:`, `mailto:` or `tel:` URL | passes it to the host (`onLink`), which may open a browser |
+| `@post(path, …args)` | a path, then any values | POSTs `{"args": [...], "form": {...}}` to the path; `form` holds the field values when the action is a form's `on.submit` (D39) |
+
+Any other name is a **host action**: the app hands it to the host's `onEvent` handler, as in G1. A wrong number of arguments, a destination on another host or a `javascript:` URL is `invalid-action`.
+
+17.6. **`bind`** is client-side state and is not supported in a template (`not-yet-supported`). Set a field's initial value with `value=&path`; a form sends its field values with `@post` (D39).
+
+17.7. **Checking a template.** Without data, the compiler checks every branch of every `~ if` and every loop body once, so a typo in a branch the data rarely takes is still found. It reports unknown tags and attributes, `$` names used outside their loop, malformed expressions and built-in actions with literal arguments. Whether a path exists, and whether a value suits its attribute, is checked when rendered. `jotl check FILE --template` runs this check; `jotl check FILE --data data.json` renders.
+
+## 18. Control flow
+
+18.1. Control-flow lines start with `~` at the start of a line (after indentation) and may appear wherever block children or `-` items may appear. They nest with elements in both directions but must be closed inside the element that contains them.
+
+18.2. **Loops** (D34).
+
+```jot
+> grid.flow [cols=3]:
+  ~ for (&products as $product, $index):
+    > card [on.press=@navigate($product.path)]:
+      > heading.3: $product.name <
+      > text: {$index}. $product.priceLabel <
+    <
+  ~<
+<
+```
+
+The body repeats once per item of the list, in order. `$product` is the item and the optional `$index` its 0-based position; both exist only inside the body. A `$` name used elsewhere is `unknown-variable`; an inner loop that reuses an outer name is `shadowed-variable`. The list is a data reference or a loop variable's field (`~ for ($group.items as $item):`). A `null` list repeats nothing; anything else that is not a list is `invalid-value`.
+
+18.3. **Conditionals** (D35).
+
+```jot
+~ if (&cart.count == 0):
+  > text: Your cart is empty. <
+~ else if (&cart.count == 1):
+  > text: One item. <
+~ else:
+  > text: &cart.count items. <
+~<
+```
+
+The first branch whose condition is truthy (§17.4) is rendered; `~ else:` must come last and is optional.
+
+18.4. **Syntax.** The list or condition is in parentheses and the header ends with `:`. `~<` closes the nearest open `~ for` or `~ if`. Errors: `~ for (&a in $b)` (`invalid-syntax`; JOTL uses `as`), a missing `:` (`missing-colon`), `~ else` without an open `~ if` or after `~ else` (`unexpected-closer`, `invalid-syntax`), an element closed while a `~` block inside it is still open (`unclosed-control`), and any other word after `~` (`invalid-syntax`). `~ async` is reserved (`not-yet-supported`): load data on the server before rendering.
 
 ## 19. Components — **TBD**
 
@@ -538,7 +611,7 @@ Flutter widget mapping: `spec/ELEMENT_MAPPING_FLUTTER.md`.
 | `unclosed-block` / `unclosed-directive` / `unclosed-inline` / `unclosed-string` / `unclosed-attributes` / `unclosed-fence` / `unclosed-comment` | something opened is never closed |
 | `unexpected-closer` / `mismatched-closer` | closer with nothing open / naming the wrong element |
 | `structural-in-text` | text starting with a structural sigil (§9.5) |
-| `unknown-tag` / `component-unsupported` / `not-yet-specified` / `not-yet-supported` | vocabulary and feature gaps (§13.9, §17–§18) |
+| `unknown-tag` / `component-unsupported` / `not-yet-specified` / `not-yet-supported` | vocabulary and feature gaps (§13.9, §17.6, §18.4) |
 | `wrong-flavor` | tag used as block, inline or void where it is not one |
 | `unknown-variant` / `too-many-variants` | §11 |
 | `unknown-attribute` / `duplicate-attribute` / `missing-attribute` / `invalid-value` | §12 |
@@ -548,8 +621,12 @@ Flutter widget mapping: `spec/ELEMENT_MAPPING_FLUTTER.md`.
 | `unknown-area` / `invalid-areas` / `placement-out-of-range` | grid errors (§15); a malformed track is `invalid-value` |
 | `cell-count` | table row with a different number of cells from `headers` |
 | `invalid-config` | §16 |
+| `unresolved-reference` / `unknown-variable` / `shadowed-variable` | a path not in the data / a `$` name outside its loop / a loop reusing an outer name (§17–§18) |
+| `invalid-expression` | §17.4 |
+| `invalid-action` | a built-in action with the wrong arguments (§17.5) |
+| `needs-data` / `unclosed-control` | control flow compiled without data / a `~` block not closed with `~<` (§18) |
 
-22.3. `jotl check FILE --json` prints the diagnostics as JSON; the exit code is 1 when any error is present.
+22.3. `jotl check FILE --json` prints the diagnostics as JSON; the exit code is 1 when any error is present. `--template` checks a server template without data and `--data FILE.json` checks it rendered (§17.7).
 
 ---
 

@@ -1,8 +1,9 @@
 import type { Span } from './diagnostics'
+import type { Expr } from './expr'
 
 /** An attribute value as written (RULEBOOK §12.3), before it is checked against the vocabulary. */
 export type Literal =
-  | { type: 'string'; value: string }
+  | { type: 'string'; value: string; fromData?: boolean }
   | { type: 'ident'; value: string }
   | { type: 'number'; value: number; raw: string }
   | { type: 'boolean'; value: boolean; implicit?: boolean }
@@ -13,6 +14,8 @@ export type Literal =
   | { type: 'action'; name: string; args: Literal[]; raw: string }
   | { type: 'expr'; source: string }
   | { type: 'invalid'; raw: string; reason: string }
+  /** A list or object from the data, as an action argument (D37). */
+  | { type: 'json'; value: unknown }
 
 export interface AttrNode {
   /** Full key as written: `gap`, `on.press`, `data.testid`. */
@@ -74,7 +77,34 @@ export interface BlankNode {
   span: Span
 }
 
-export type BlockChild = ElementNode | TextLineNode | ItemNode | CodeBlockNode | BlankNode
+/** `~ for (&list as $item, $index):` … `~<` (RULEBOOK §18, D34). */
+export interface ForNode {
+  kind: 'for'
+  list: Extract<Expr, { kind: 'ref' }>
+  item: string
+  index?: string
+  children: BlockChild[]
+  /** The `~ for (…):` line. */
+  span: Span
+}
+
+export interface IfBranch {
+  /** `null` for `~ else:`. */
+  cond: Expr | null
+  children: BlockChild[]
+  span: Span
+}
+
+/** `~ if (…):` … `~ else if (…):` … `~ else:` … `~<` (RULEBOOK §18, D35). */
+export interface IfNode {
+  kind: 'if'
+  branches: IfBranch[]
+  span: Span
+}
+
+export type ControlNode = ForNode | IfNode
+
+export type BlockChild = ElementNode | TextLineNode | ItemNode | CodeBlockNode | BlankNode | ControlNode
 
 export interface TextNode {
   kind: 'text'

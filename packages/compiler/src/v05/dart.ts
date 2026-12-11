@@ -9,6 +9,8 @@ import type { IRDocument } from './ir'
 export interface DartOptions {
   /** Source file name, used for the class name and the header comment (e.g. `storefront.jot`). */
   sourceName: string
+  /** The `--data` file, when the IR was rendered with data. */
+  dataName?: string
   /** Overrides the generated widget's class name. */
   className?: string
 }
@@ -51,7 +53,7 @@ export function irToDart(ir: IRDocument, options: DartOptions): string {
   const constName = `${className[0]!.toLowerCase()}${className.slice(1).replace(/View$/, '')}Ir`
   return `// GENERATED CODE — DO NOT EDIT.
 // Source: ${source} (JOTL ${ir.jotl})
-// Regenerate: jotl compile ${source} --target flutter-dart -o <this file>
+// Regenerate: jotl compile ${source} --target flutter-dart${options.dataName ? ` --data ${options.dataName.replace(/^.*[\\/]/, '')}` : ''} -o <this file>
 
 import 'package:flutter/widgets.dart';
 import 'package:jotl_flutter/jotl_flutter.dart';

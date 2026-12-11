@@ -50,7 +50,7 @@
               "action": "filter"
             },
             "focus": {
-              "action": "open"
+              "action": "showSuggestions"
             }
           }
         }

@@ -94,6 +94,24 @@ export const ARIA_ATTRS: Record<string, AttrSpec> = {
 
 export const ALL_EVENTS = ['press', 'submit', 'change', 'input', 'focus', 'blur'] as const
 
+export interface BuiltinAction {
+  min: number
+  max: number
+  /** What the first argument must be, when it is written as a literal. */
+  first?: 'path' | 'url'
+  example: string
+  doc: string
+}
+
+/** Actions handled by the renderer itself (D38). Other names go to the host app. */
+export const BUILTIN_ACTIONS: Record<string, BuiltinAction> = {
+  navigate: { min: 1, max: 1, first: 'path', example: '@navigate("/products/tote")', doc: 'Opens the screen at a path on the same server.' },
+  back: { min: 0, max: 0, example: '@back', doc: 'Returns to the previous screen.' },
+  reload: { min: 0, max: 0, example: '@reload', doc: 'Fetches the current screen again.' },
+  open: { min: 1, max: 1, first: 'url', example: '@open("https://example.com")', doc: 'Hands a URL to the host app (a browser, mail or phone link).' },
+  post: { min: 1, max: Infinity, first: 'path', example: '@post("/cart/add", $product.id)', doc: 'Sends the arguments (and a form’s field values) to a path on the same server (D39).' },
+}
+
 const containerAttrs = (): Record<string, AttrSpec> => ({
   gap: space('Space between children.'),
   pad: space('Padding inside the container.'),

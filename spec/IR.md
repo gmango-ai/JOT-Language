@@ -78,7 +78,11 @@ Empty objects and arrays are omitted. A node has `children` or `content`, never 
 
 Inline nodes use the same node shape. Inline tags are `strong`, `em`, `code`, `span`, `link`, `badge`, `time`, `break`, `icon` and `avatar`; the void ones (`break`, `icon`, `avatar`) have no `content`.
 
-References, actions and expressions are carried unresolved in v0.5 (D22). Renderers show their source text until G2 defines the data context.
+**Rendered with data** (RULEBOOK §17, D37), a document has no reference or expression spans: they become strings, adjacent strings are joined, and `~ for` / `~ if` are expanded into ordinary nodes. Action arguments hold the resolved values (any JSON scalar, including `null`). The shape is unchanged, so the IR stays `"jotl": "0.5"`.
+
+**Compiled without data**, references, actions and expressions are carried unresolved (D22), and renderers show their source text.
+
+**Built-in actions** (D38): an action whose name is `navigate`, `back`, `reload`, `open` or `post` is performed by a remote-mode renderer itself (`spec/PROTOCOL.md`); any other name goes to the host's event handler.
 
 ## Values
 
@@ -93,7 +97,7 @@ References, actions and expressions are carried unresolved in v0.5 (D22). Render
 | duration | number of ms | `interval=5s` → `5000` |
 | ratio | number | `ratio="16:9"` → `1.777…`; `ratio=1.5` → `1.5` |
 | options | string[] | `options="S \| M \| L"` → `["S", "M", "L"]` |
-| reference (`bind`, `aria.*`, `class`) | reference object | `bind=&userName` → `{"ref": "userName", "sigil": "&"}` |
+| reference (`bind`, `aria.*`, `class`) | reference object (without data) | `bind=&userName` → `{"ref": "userName", "sigil": "&"}`; rendered with data, any attribute's reference becomes the value, converted to the attribute's kind |
 | action (`on.*`) | action object | `@addToCart(42, "tote")` → `{"action": "addToCart", "args": [42, "tote"]}`; `args` is omitted when empty |
 
 ### Layout values

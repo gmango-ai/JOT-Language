@@ -42,3 +42,23 @@ describe('project config discovery (D15)', () => {
     expect(r.diagnostics.map((d) => [d.code, d.file?.endsWith('jotl.config.jot')])).toEqual([['invalid-config', true]])
   })
 })
+
+describe('templates from the CLI (D37)', () => {
+  const page = write('tpl/page.jot', '>> document:\n  ~ for (&items as $item):\n    > text: $item.name <\n  ~<\n<< document\n')
+
+  it('renders with --data', () => {
+    const r = compileFileToIR(page, { data: { items: [{ name: 'Tote' }] } })
+    expect(r.diagnostics).toEqual([])
+    expect(r.ir?.children).toEqual([{ tag: 'text', variant: 'body', content: ['Tote'] }])
+  })
+
+  it('checks a template without data with --template', () => {
+    expect(compileFileToIR(page, { template: true }).diagnostics).toEqual([])
+    const bad = write('tpl/bad.jot', '>> document:\n  > text: $item.name <\n<< document\n')
+    expect(compileFileToIR(bad, { template: true }).diagnostics.map((d) => d.code)).toEqual(['unknown-variable'])
+  })
+
+  it('reports control flow without data', () => {
+    expect(compileFileToIR(page).diagnostics.map((d) => d.code)).toEqual(['needs-data'])
+  })
+})

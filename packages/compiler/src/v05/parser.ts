@@ -4,14 +4,17 @@ import type {
   ConfigEntry,
   ConfigNode,
   ConfigSection,
+  ControlNode,
   ElementNode,
   Flavor,
+  IfNode,
   JotFile,
 } from './ast'
 import { parseAttrList } from './attributes'
 import type { DiagnosticBag, Span } from './diagnostics'
+import { parseExpr, splitPath } from './expr'
 import { parseInline } from './inline'
-import { SourceText, isSpace, readString } from './source'
+import { SourceText, findMatching, isSpace, readString } from './source'
 
 const NAME = /[A-Za-z][\w-]*/y
 const VARIANT = /[\w-]+/y
@@ -22,9 +25,15 @@ export const KNOWN_DIRECTIVES = ['meta', 'style', 'config', 'document'] as const
 export const RESERVED_DIRECTIVES = ['script', 'import', 'export', 'component', 'props'] as const
 
 interface Frame {
+  /** The open block; `null` for the document root and for control flow. */
   node: ElementNode | null
   children: BlockChild[]
+  /** Set for an open `~ for` or `~ if`. */
+  control?: ControlNode
 }
+
+const CONTROL_KEYWORD = /^~\s*(for|if|else\s+if|else|async|while|each|elif|end)(?=[\s(:]|$)/
+const FOR_HEAD = /^\s*([&$])([A-Za-z_]\w*(?:\.(?:[A-Za-z_]\w*|\d+))*)\s+as\s+\$([A-Za-z_]\w*)(?:\s*,\s*\$([A-Za-z_]\w*))?\s*$/
 
 export interface ParseOptions {
   /** Parsing `jotl.config.jot`: only `>> config:` is allowed and no document is required (D15). */
@@ -443,7 +452,7 @@ class Parser {
         this.diags.error('unexpected-closer', '`<` has no open block to close.', at)
         return
       }
-      stack.pop()
+      this.closeElementAt(stack, nearestElement(stack))
     }
 
     while (this.i < this.text.length) {
@@ -468,7 +477,7 @@ class Parser {
       }
       if (line.startsWith('<<') || line.startsWith('>>')) {
         // End of the document (or a directive that interrupts it).
-        for (let k = stack.length - 1; k > 0; k -= 1) this.reportUnclosed((stack[k] as Frame).node as ElementNode)
+        for (let k = stack.length - 1; k > 0; k -= 1) this.reportUnclosed(stack[k] as Frame)
         if (line.startsWith('>>')) {
           this.diags.error('unclosed-directive', '`>> document:` is not closed with `<<`.', opener, 'Add `<< document` after the markup.')
           return root.children
@@ -497,22 +506,22 @@ class Parser {
       if (cm) {
         const span = this.src.span(this.i, this.i + trimmed.length)
         const name = cm[1]
-        if (stack.length === 1) {
+        const nearest = nearestElement(stack)
+        if (nearest === 0) {
           this.diags.error('unexpected-closer', `\`${trimmed.replace(/\s*%.*$/, '')}\` has no open block to close.`, span)
         } else if (!name) {
-          stack.pop()
+          this.closeElementAt(stack, nearest)
         } else {
           let k = stack.length - 1
           while (k > 0 && (stack[k] as Frame).node?.tag !== name) k -= 1
           if (k === 0) {
-            const open = top().node as ElementNode
+            const open = (stack[nearest] as Frame).node as ElementNode
             this.diags.error('mismatched-closer', `\`< ${name}\` does not match the open \`${describe(open)}\`.`, span, open.tag ? `Write \`< ${open.tag}\`.` : 'Write `<`.')
-            stack.pop()
+            this.closeElementAt(stack, nearest)
           } else {
-            for (let m = stack.length - 1; m > k; m -= 1) this.reportUnclosed((stack[m] as Frame).node as ElementNode)
             const node = (stack[k] as Frame).node as ElementNode
             if (cm[2]) node.closerVariant = { name: cm[2], span }
-            stack.length = k
+            this.closeElementAt(stack, k)
           }
         }
         this.i = lineEnd + 1
@@ -532,8 +541,7 @@ class Parser {
         continue
       }
       if (line.startsWith('~')) {
-        this.diags.error('not-yet-supported', 'Control flow (`~`) is not part of JOTL v0.5.', this.src.span(this.i, this.i + trimmed.length), 'Loops and conditions are planned for a later version (RULEBOOK §18).')
-        this.i = lineEnd + 1
+        this.control(stack, trimmed, lineEnd)
         continue
       }
       // A text line.
@@ -546,13 +554,163 @@ class Parser {
       if (closer >= 0) closeTop(this.src.span(closer))
       this.i = lineEnd + 1
     }
-    for (let k = stack.length - 1; k > 0; k -= 1) this.reportUnclosed((stack[k] as Frame).node as ElementNode)
+    for (let k = stack.length - 1; k > 0; k -= 1) this.reportUnclosed(stack[k] as Frame)
     this.diags.error('unclosed-directive', '`>> document:` is not closed with `<<`.', opener, 'Add `<< document` after the markup.')
     return root.children
   }
 
-  private reportUnclosed(node: ElementNode): void {
+  private reportUnclosed(frame: Frame): void {
+    if (frame.control) {
+      const what = frame.control.kind === 'for' ? '`~ for`' : '`~ if`'
+      this.diags.error('unclosed-control', `${what} is not closed with \`~<\`.`, frame.control.span, 'Add `~<` after its content.')
+      return
+    }
+    const node = frame.node as ElementNode
     this.diags.error('unclosed-block', `\`${describe(node)}\` is not closed.`, node.span, node.tag ? `Add \`<\` or \`< ${node.tag}\` after its content.` : 'Add `<` after its content.')
+  }
+
+  /** Closes the block at stack index `k`, reporting anything still open above it. */
+  private closeElementAt(stack: Frame[], k: number): void {
+    for (let m = stack.length - 1; m > k; m -= 1) this.reportUnclosed(stack[m] as Frame)
+    stack.length = k
+  }
+
+  // ── control flow (RULEBOOK §18) ─────────────────────────────────────
+
+  private control(stack: Frame[], line: string, lineEnd: number): void {
+    const start = this.i
+    const lineSpan = this.src.span(start, start + line.length)
+    const top = stack[stack.length - 1] as Frame
+
+    if (/^~<\s*(%.*)?$/.test(line)) {
+      const k = nearestControl(stack)
+      if (k < 0) {
+        this.diags.error('unexpected-closer', '`~<` has no open `~ for` or `~ if` to close.', lineSpan)
+      } else {
+        for (let m = stack.length - 1; m > k; m -= 1) this.reportUnclosed(stack[m] as Frame)
+        stack.length = k
+      }
+      this.i = lineEnd + 1
+      return
+    }
+    if (line.startsWith('~<')) {
+      this.diags.error('invalid-syntax', 'Unexpected text after `~<`.', lineSpan, 'Write `~<` on its own line.')
+      this.i = lineEnd + 1
+      return
+    }
+
+    const m = CONTROL_KEYWORD.exec(line)
+    const keyword = m ? (m[1] as string).replace(/\s+/, ' ') : undefined
+    if (!keyword || !['for', 'if', 'else if', 'else'].includes(keyword)) {
+      const word = /^~\s*(\S*)/.exec(line)?.[1] ?? ''
+      if (keyword === 'async') this.diags.error('not-yet-supported', '`~ async` is not specified yet.', lineSpan, 'Load data on the server before rendering (RULEBOOK §18).')
+      else this.diags.error('invalid-syntax', `Unknown control flow \`~ ${word}\`.`, lineSpan, 'Control flow is `~ for (…):`, `~ if (…):`, `~ else if (…):`, `~ else:` and `~<`.')
+      // A header that ends with `:` opens a body; keep its `~<` matched.
+      if (/:\s*(?:%.*)?$/.test(line)) this.openPlaceholder(stack, 'if', lineSpan)
+      this.i = lineEnd + 1
+      return
+    }
+    let j = start + (m as RegExpExecArray)[0].length
+    while (isSpace(this.text[j])) j += 1
+
+    // `~ else:`
+    if (keyword === 'else') {
+      const ok = this.text[j] === ':'
+      if (!ok) this.diags.error(this.text[j] === '(' ? 'invalid-syntax' : 'missing-colon', this.text[j] === '(' ? '`~ else` takes no condition.' : '`~ else` needs `:`.', lineSpan, this.text[j] === '(' ? 'Write `~ else if (…):`.' : 'Write `~ else:`.')
+      this.branch(stack, null, lineSpan)
+      this.expectLineEnd(ok ? j + 1 : lineEnd)
+      return
+    }
+
+    // `~ for (…):`, `~ if (…):`, `~ else if (…):`
+    if (this.text[j] !== '(') {
+      const example = keyword === 'for' ? '~ for (&items as $item):' : `~ ${keyword} (&condition):`
+      this.diags.error('invalid-syntax', `\`~ ${keyword}\` needs its ${keyword === 'for' ? 'list' : 'condition'} in parentheses.`, lineSpan, `Write \`${example}\`.`)
+      this.openPlaceholder(stack, keyword, lineSpan)
+      this.i = lineEnd + 1
+      return
+    }
+    const close = findMatching(this.text, j, lineEnd)
+    if (close < 0) {
+      this.diags.error('invalid-syntax', 'The `(` is not closed with `)`.', this.src.span(j), 'Close it on the same line.')
+      this.openPlaceholder(stack, keyword, lineSpan)
+      this.i = lineEnd + 1
+      return
+    }
+    const inner = this.text.slice(j + 1, close)
+    const innerSpan = this.src.span(j + 1, Math.max(close, j + 2))
+    let k = close + 1
+    while (isSpace(this.text[k])) k += 1
+    const hasColon = this.text[k] === ':'
+    if (!hasColon) this.diags.error('missing-colon', `\`~ ${keyword} (…)\` needs \`:\`.`, lineSpan, `Write \`~ ${keyword} (${inner.trim()}):\`.`)
+
+    if (keyword === 'for') {
+      const f = FOR_HEAD.exec(inner)
+      if (!f) {
+        const hint = /\bin\b/.test(inner) ? 'Write `~ for (&items as $item):`; JOTL uses `as`, not `in`.' : 'Write `~ for (&items as $item):`, or `~ for (&items as $item, $index):`.'
+        this.diags.error('invalid-syntax', `\`${inner.trim()}\` is not a loop header.`, innerSpan, hint)
+        this.openPlaceholder(stack, keyword, lineSpan)
+      } else {
+        const node: ControlNode = {
+          kind: 'for',
+          list: { kind: 'ref', sigil: f[1] as '&' | '$', path: splitPath(f[2] as string) },
+          item: f[3] as string,
+          children: [],
+          span: lineSpan,
+        }
+        if (f[4]) {
+          if (f[4] === f[3]) this.diags.error('invalid-syntax', `The item and the index are both named \`$${f[3]}\`.`, innerSpan)
+          node.index = f[4]
+        }
+        top.children.push(node)
+        stack.push({ node: null, children: node.children, control: node })
+      }
+    } else {
+      const r = parseExpr(inner)
+      if (!r.ok) this.diags.error('invalid-expression', r.message, innerSpan, r.hint)
+      const cond = r.ok ? r.expr : { kind: 'lit' as const, value: false }
+      if (keyword === 'if') {
+        const node: IfNode = { kind: 'if', branches: [{ cond, children: [], span: lineSpan }], span: lineSpan }
+        top.children.push(node)
+        stack.push({ node: null, children: (node.branches[0] as IfNode['branches'][number]).children, control: node })
+      } else {
+        this.branch(stack, cond, lineSpan)
+      }
+    }
+    this.expectLineEnd(hasColon ? k + 1 : lineEnd)
+  }
+
+  /** Starts an `~ else if` / `~ else` branch of the nearest open `~ if`. */
+  private branch(stack: Frame[], cond: IfNode['branches'][number]['cond'], span: Span): void {
+    const word = cond === null ? '`~ else`' : '`~ else if`'
+    const k = nearestControl(stack)
+    const frame = k < 0 ? undefined : (stack[k] as Frame)
+    if (!frame || frame.control?.kind !== 'if') {
+      this.diags.error('unexpected-closer', `${word} has no \`~ if\` to continue.`, span, frame ? 'Close the `~ for` with `~<` first.' : 'Start with `~ if (…):`.')
+      this.openPlaceholder(stack, 'if', span) // so the branch's `~<` still matches
+      return
+    }
+    const node = frame.control
+    const last = node.branches[node.branches.length - 1] as IfNode['branches'][number]
+    if (last.cond === null) {
+      this.diags.error('invalid-syntax', `${word} cannot follow \`~ else\`.`, span, '`~ else:` must be the last branch.')
+    }
+    for (let m = stack.length - 1; m > k; m -= 1) this.reportUnclosed(stack[m] as Frame)
+    stack.length = k + 1
+    const b = { cond, children: [] as BlockChild[], span }
+    node.branches.push(b)
+    frame.children = b.children
+  }
+
+  /** Keeps the structure after a malformed header so its `~<` still matches. */
+  private openPlaceholder(stack: Frame[], keyword: string, span: Span): void {
+    if (keyword === 'else if') return // continues the open `~ if`
+    const node: ControlNode =
+      keyword === 'for'
+        ? { kind: 'for', list: { kind: 'ref', sigil: '&', path: ['_'] }, item: '_', children: [], span }
+        : { kind: 'if', branches: [{ cond: { kind: 'lit', value: false }, children: [], span }], span }
+    const children = node.kind === 'for' ? node.children : (node.branches[0] as IfNode['branches'][number]).children
+    stack.push({ node: null, children, control: node })
   }
 
   /** `> tag.variant [attrs]: content`; returns whether the block stays open on later lines. */
@@ -777,6 +935,18 @@ class Parser {
     const lineEnd = this.src.lineEnd(this.i)
     if (this.text.slice(this.i, lineEnd).trim() === '') this.i = lineEnd + 1
   }
+}
+
+/** Index of the innermost open block on the stack (0 when only the root is open). */
+function nearestElement(stack: Frame[]): number {
+  for (let k = stack.length - 1; k > 0; k -= 1) if ((stack[k] as Frame).node) return k
+  return 0
+}
+
+/** Index of the innermost open `~ for` / `~ if`, or -1. */
+function nearestControl(stack: Frame[]): number {
+  for (let k = stack.length - 1; k > 0; k -= 1) if ((stack[k] as Frame).control) return k
+  return -1
 }
 
 function describe(node: ElementNode): string {

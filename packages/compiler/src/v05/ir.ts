@@ -2,7 +2,7 @@
  * Validates a parsed file against the vocabulary and builds the JOTL IR (spec/IR.md).
  * Errors are reported to the diagnostic bag; the caller discards the IR when any error exists.
  */
-import type { AttrNode, BlockChild, ElementNode, InlineNode, JotFile, Literal } from './ast'
+import type { AttrNode, BlockChild, ControlNode, ElementNode, InlineNode, JotFile, Literal } from './ast'
 import type { DiagnosticBag, Span } from './diagnostics'
 import {
   type Result,
@@ -17,12 +17,13 @@ import {
   parseTracks,
 } from './layout'
 import { normalizeInline } from './inline'
-import { REM_PX } from './literals'
+import { REM_PX, classifyToken } from './literals'
 import {
   ALL_EVENTS,
   ARIA_ATTRS,
   type AttrSpec,
   BARE_TAG,
+  BUILTIN_ACTIONS,
   GLOBAL_ATTRS,
   LEGACY_TAGS,
   POSITIONS,
@@ -93,15 +94,60 @@ interface Ctx {
 
 const ROOT: Ctx = { tag: 'document', spec: BARE_TAG }
 
-export function buildIR(file: JotFile, diags: DiagnosticBag, breakpoints: Record<string, number>): IRDocument {
-  return new Builder(diags, breakpoints).document(file)
+/**
+ * - `plain`: no data. References stay unresolved (D22) and `~` control flow is an error.
+ * - `template`: the static check of a template (D37). Loops were expanded once and every
+ *   `~ if` branch kept, so references may appear in any attribute; their values are checked
+ *   when the template is rendered.
+ * - `rendered`: the template was expanded with data; no references remain.
+ */
+export type BuildMode = 'plain' | 'template' | 'rendered'
+
+export function buildIR(file: JotFile, diags: DiagnosticBag, breakpoints: Record<string, number>, mode: BuildMode = 'plain'): IRDocument {
+  return new Builder(diags, breakpoints, mode).document(file)
 }
+
+/** Attribute kinds whose values are text; data strings are used as they are (D33). */
+const TEXT_KINDS = new Set(['string', 'scalar', 'any', 'options', 'tracks', 'areas', 'flow-cols', 'flow-rows', 'fill', 'ratio', 'action', 'bind'])
 
 class Builder {
   constructor(
     private readonly diags: DiagnosticBag,
     private readonly breakpoints: Record<string, number>,
+    private readonly mode: BuildMode,
   ) {}
+
+  /** `~` control flow in a document compiled without data. */
+  private needsData(node: ControlNode): void {
+    const what = node.kind === 'for' ? '`~ for`' : '`~ if`'
+    this.diags.error('needs-data', `${what} needs data to render.`, node.span, 'Render the document with data: `compileTemplate(source).render(data)`, or `jotl compile --data data.json` (D37).')
+  }
+
+  /** Built-in actions (D38): reserved names with checked arguments. */
+  private checkAction(lit: Extract<Literal, { type: 'action' }>, span: Span): boolean {
+    const spec = BUILTIN_ACTIONS[lit.name]
+    if (!spec) return true
+    const n = lit.args.length
+    if (n < spec.min || n > spec.max) {
+      const count = spec.min === spec.max ? `${spec.min}` : spec.max === Infinity ? `at least ${spec.min}` : `${spec.min} to ${spec.max}`
+      const plural = spec.min === 1 && spec.max !== 0 && spec.max !== 2 && (spec.max === 1 || spec.max === Infinity) ? '' : 's'
+      this.diags.error('invalid-action', `\`@${lit.name}\` takes ${count} argument${plural}.`, span, `Write \`${spec.example}\`.`)
+      return false
+    }
+    const first = lit.args[0]
+    if (spec.first && first && first.type !== 'ref' && first.type !== 'expr') {
+      if (first.type !== 'string') {
+        this.diags.error('invalid-action', `The first argument of \`@${lit.name}\` is a quoted ${spec.first === 'path' ? 'path' : 'URL'}.`, span, `Write \`${spec.example}\`.`)
+        return false
+      }
+      const problem = spec.first === 'path' ? pathProblem(first.value) : urlProblem(first.value)
+      if (problem) {
+        this.diags.error('invalid-action', problem.message, span, problem.hint)
+        return false
+      }
+    }
+    return true
+  }
 
   document(file: JotFile): IRDocument {
     let meta: IRDocument['meta']
@@ -113,6 +159,7 @@ class Builder {
           this.diags.error('not-responsive', '`>> meta` values cannot vary by breakpoint.', a.keySpan)
           continue
         }
+        if (this.mode === 'template' && (a.value.type === 'ref' || a.value.type === 'expr')) continue // checked when rendered
         const v = primitive(a.value)
         if (v === undefined) {
           this.diags.error('invalid-value', `\`${a.key}\` must be text, a number or true/false.`, a.valueSpan)
@@ -191,6 +238,11 @@ class Builder {
           if (node) out.push(node)
           break
         }
+        case 'for':
+        case 'if':
+          flush()
+          this.needsData(child)
+          break
       }
     }
     flush()
@@ -220,6 +272,10 @@ class Builder {
             'Use inline elements (`/> tag: … </`) inside text, or move the block out.',
           )
           break
+        case 'for':
+        case 'if':
+          this.needsData(child)
+          break
       }
     }
     return this.spans(joinLines(lines), ctx)
@@ -231,6 +287,10 @@ class Builder {
       if (child.kind === 'blank') continue
       if (child.kind === 'item') {
         out.push({ tag: 'item', content: this.spans(child.content, ctx) })
+        continue
+      }
+      if (child.kind === 'for' || child.kind === 'if') {
+        this.needsData(child)
         continue
       }
       this.diags.error(
@@ -254,6 +314,7 @@ class Builder {
           out.push({ ref: n.path, sigil: n.sigil })
           break
         case 'action': {
+          this.checkAction({ type: 'action', name: n.name, args: n.args, raw: '' }, n.span)
           const a: IRAction = { action: n.name }
           if (n.args.length) a.args = n.args.map(literalValue)
           out.push(a)
@@ -464,6 +525,7 @@ class Builder {
         return
       }
       if (a.value.type === 'invalid') return // already reported by the attribute lexer
+      if (this.mode === 'template' && (a.value.type === 'ref' || a.value.type === 'expr')) return // checked when rendered
       const v = primitive(a.value)
       if (v === undefined) {
         this.diags.error('invalid-value', '`data.*` values are text, numbers or true/false.', a.valueSpan, 'References and actions are not allowed in `data.*`.')
@@ -500,6 +562,7 @@ class Builder {
         this.diags.error('invalid-value', `\`${a.key}\` takes an action such as \`@save\`.`, a.valueSpan, `Write \`${a.key}=@${a.name === 'press' ? 'handlePress' : 'handle'}\`.`)
         return
       }
+      if (!this.checkAction(a.value, a.valueSpan)) return
       ;(node.on ??= {})[a.name] = actionValue(a.value)
       return
     }
@@ -574,8 +637,24 @@ class Builder {
   // ── values ──────────────────────────────────────────────────────────
 
   private value(a: AttrNode, spec: AttrSpec, parent: Ctx): IRValue | undefined {
-    const lit = a.value
+    let lit = a.value
     if (lit.type === 'invalid') return undefined // already reported by the attribute lexer
+    if (spec.kind === 'bind' && this.mode !== 'plain') {
+      this.diags.error('not-yet-supported', '`bind` is not supported when rendering with data.', a.keySpan, 'Set the initial value with `value=&path`; a form posts its field values with `@post` (D39).')
+      return undefined
+    }
+    if (this.mode === 'template' && (lit.type === 'ref' || lit.type === 'expr')) {
+      return lit.type === 'ref' ? { ref: lit.path, sigil: lit.sigil } : { expr: lit.source } // checked when rendered
+    }
+    if (lit.type === 'json') {
+      this.diags.error('invalid-value', `\`${a.key}\` cannot be ${Array.isArray(lit.value) ? 'a list' : 'an object'}.`, a.valueSpan, 'Reference a text, number or true/false value from the data.')
+      return undefined
+    }
+    // A text value from the data, for an attribute that takes a length, number, duration…: read it as a token.
+    if (lit.type === 'string' && lit.fromData && !TEXT_KINDS.has(spec.kind)) {
+      const t = classifyToken(lit.value.trim())
+      if (t.type === 'number' || t.type === 'length' || t.type === 'duration' || t.type === 'range' || t.type === 'ident') lit = t
+    }
     const fail = (message: string, hint?: string, code = 'invalid-value'): undefined => {
       this.diags.error(code, message, a.valueSpan, hint)
       return undefined
@@ -650,7 +729,7 @@ class Builder {
       case 'ratio':
         return from(parseRatio(lit))
       case 'action':
-        if (lit.type === 'action') return actionValue(lit) as unknown as IRValue
+        if (lit.type === 'action') return this.checkAction(lit, a.valueSpan) ? (actionValue(lit) as unknown as IRValue) : undefined
         return fail(`\`${key}\` takes an action such as \`@save\`.`)
       case 'options':
         return from(parseOptions(lit))
@@ -794,6 +873,8 @@ function literalValue(lit: Literal): IRValue {
       return { expr: lit.source }
     case 'action':
       return actionValue(lit) as unknown as IRValue
+    case 'json':
+      return lit.value as IRValue
     case 'invalid':
       return null
   }
@@ -816,9 +897,26 @@ function literalText(lit: Literal): string {
       return lit.sigil + lit.path
     case 'expr':
       return `{${lit.source}}`
+    case 'json':
+      return JSON.stringify(lit.value)
     default:
       return lit.raw
   }
+}
+
+/** A `@navigate` / `@post` path must stay on the server that sent the screen (D38). */
+export function pathProblem(path: string): { message: string; hint: string } | undefined {
+  if (!path.startsWith('/') || path.startsWith('//') || /^[a-z][\w+.-]*:/i.test(path)) {
+    return { message: `\`${path}\` is not a path on this server.`, hint: 'Paths start with `/`, as in `"/products/tote"`; use `@open(url)` for other sites.' }
+  }
+  if (/\s/.test(path)) return { message: `\`${path}\` contains spaces.`, hint: 'Encode spaces as `%20`.' }
+  return undefined
+}
+
+/** `@open` takes an absolute web, mail or phone URL (D38). */
+export function urlProblem(url: string): { message: string; hint: string } | undefined {
+  if (/^(https?:\/\/[^\s/]+|mailto:|tel:)/i.test(url)) return undefined
+  return { message: `\`${url}\` is not a URL that \`@open\` can open.`, hint: 'Use an `https://`, `http://`, `mailto:` or `tel:` URL; for screens on this server use `@navigate("/path")`.' }
 }
 
 function list(items: readonly string[]): string {

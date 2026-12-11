@@ -9,6 +9,7 @@ import { type Diagnostic, DiagnosticBag, sortDiagnostics } from './diagnostics'
 import { type IRDocument, buildIR } from './ir'
 import { parseFile } from './parser'
 import { SourceText } from './source'
+import { compileTemplate } from './template'
 import { DEFAULT_BREAKPOINTS } from './vocab'
 
 export interface CompileIROptions {
@@ -16,6 +17,12 @@ export interface CompileIROptions {
   projectConfig?: string
   /** Path shown in diagnostics that come from the project config. */
   projectConfigPath?: string
+  /**
+   * Data to render the document with (D37): references, `{…}` expressions and
+   * `~ for` / `~ if` are resolved, and the IR holds only values. Without it,
+   * references stay unresolved (D22) and control flow is an error.
+   */
+  data?: unknown
 }
 
 export interface CompileIRResult {
@@ -25,6 +32,10 @@ export interface CompileIRResult {
 }
 
 export function compileToIR(source: string, options: CompileIROptions = {}): CompileIRResult {
+  if (options.data !== undefined) {
+    const { data, ...rest } = options
+    return compileTemplate(source, rest).render(data)
+  }
   const all: Diagnostic[] = []
   let breakpoints: Record<string, number> = { ...DEFAULT_BREAKPOINTS }
 
@@ -54,4 +65,6 @@ export { formatDiagnostic } from './diagnostics'
 export type { IRAction, IRBreakpointValue, IRDocument, IRExpr, IRNode, IRRef, IRSpan, IRValue } from './ir'
 export { IR_VERSION } from './ir'
 export { type DartOptions, dartString, irToDart } from './dart'
-export { DEFAULT_BREAKPOINTS, TAGS } from './vocab'
+export { BUILTIN_ACTIONS, type BuiltinAction, DEFAULT_BREAKPOINTS, TAGS } from './vocab'
+export { type JotlTemplate, type RenderResult, type TemplateOptions, compileTemplate } from './template'
+export { type Expr, evaluate, parseExpr, truthy } from './expr'

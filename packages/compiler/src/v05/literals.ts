@@ -4,7 +4,7 @@ import { readString } from './source'
 const NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/
 const LENGTH = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem)$/
 const DURATION = /^((?:\d+(?:\.\d+)?|\.\d+))(ms|s)$/
-const REF = /^([&$])([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$/
+const REF = /^([&$])([A-Za-z_]\w*(?:\.(?:[A-Za-z_]\w*|\d+))*)$/
 const ACTION = /^@([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\(([\s\S]*)\))?$/
 const IDENT = /^[A-Za-z_][\w-]*$/
 
@@ -115,5 +115,7 @@ export function literalSource(l: Literal): string {
       return l.sigil + l.path
     case 'expr':
       return `{${l.source}}`
+    case 'json':
+      return JSON.stringify(l.value)
   }
 }

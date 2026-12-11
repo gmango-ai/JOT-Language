@@ -1,4 +1,4 @@
-% Draft §5.5 iterator sample: control flow is G2 work.
+% Draft §5.5 iterator sample, rendered with data (D34).
 >> document:
   ~ for (&products as $product):
     > card: $product.name <

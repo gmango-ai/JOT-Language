@@ -6,7 +6,7 @@ import { SourceText, findMatching, isAsciiPunct, isSpace, isWordChar, readString
 
 const TAG = /[A-Za-z][\w-]*/y
 const VARIANT = /[\w-]+/y
-const PATH = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/y
+const PATH = /[A-Za-z_]\w*(?:\.(?:[A-Za-z_]\w*|\d+))*/y
 
 type Mode = 'full' | 'restricted'
 

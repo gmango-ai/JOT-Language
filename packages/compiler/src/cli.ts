@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { compile } from './compiler/index'
 import { serve } from './cli/serve'
-import { compileFileToIR, printDiagnostics } from './cli/v05'
+import { compileFileToIR, printDiagnostics, readDataFile } from './cli/v05'
 import { irToDart } from './v05/dart'
 
 function printHelp(): void {
@@ -11,7 +11,7 @@ function printHelp(): void {
 
 Usage:
   jotl compile <input.jot> [options]
-  jotl check <input.jot> [--json]
+  jotl check <input.jot> [--data <file.json> | --template] [--json]
   jotl serve <input.jot> [options]   (alias: server)
 
 compile options:
@@ -19,9 +19,13 @@ compile options:
   -t, --target <name>   html (default; JOTL v0.4), ir (JOTL v0.5 JSON IR) or
                         flutter-dart (JOTL v0.5: a Dart widget embedding the IR,
                         rendered with package:jotl_flutter)
+  --data <file.json>    Render with this data: references, {expressions},
+                        ~ for and ~ if are resolved (ir and flutter-dart)
 
 check (JOTL v0.5):
   Reports diagnostics and exits with 1 when there are errors.
+  --data <file.json>    Check the document rendered with this data
+  --template            Check a server template without data
   --json                Print diagnostics as a JSON array on stdout
 
 The v0.5 commands read the nearest jotl.config.jot above the input file.
@@ -37,6 +41,7 @@ Global:
 Examples:
   jotl compile page.jot -o page.html
   jotl compile screen.jot --target ir -o screen.ir.json
+  jotl compile screen.jot --target ir --data screen.data.json
   jotl compile screen.jot --target flutter-dart -o lib/screen.jot.dart
   jotl check screen.jot --json
   jotl serve page.jot --open
@@ -74,6 +79,8 @@ function main(): void {
 
   let outPath: string | undefined
   let target = 'html'
+  let data: unknown
+  let dataName: string | undefined
   for (let i = 2; i < argv.length; i += 1) {
     const arg = argv[i] ?? ''
     if (arg === '-o' || arg === '--output') {
@@ -86,6 +93,12 @@ function main(): void {
       i += 1
       continue
     }
+    if (arg === '--data') {
+      dataName = argv[i + 1] ?? ''
+      data = readDataFile(dataName)
+      i += 1
+      continue
+    }
     if (arg.startsWith('-')) {
       console.error(`Unknown option: ${arg}`)
       process.exit(1)
@@ -93,19 +106,23 @@ function main(): void {
   }
 
   let output: string
+  if (data !== undefined && target === 'html') {
+    console.error('--data needs --target ir or --target flutter-dart.')
+    process.exit(1)
+  }
   if (target === 'html') {
     const abs = resolve(process.cwd(), inputPath)
     output = compile(readFileSync(abs, 'utf8'))
   } else if (target === 'ir') {
-    const result = compileFileToIR(inputPath)
+    const result = compileFileToIR(inputPath, { data })
     printDiagnostics(result, inputPath)
     if (!result.ir) process.exit(1)
     output = JSON.stringify(result.ir, null, 2) + '\n'
   } else if (target === 'flutter-dart') {
-    const result = compileFileToIR(inputPath)
+    const result = compileFileToIR(inputPath, { data })
     printDiagnostics(result, inputPath)
     if (!result.ir) process.exit(1)
-    output = irToDart(result.ir, { sourceName: inputPath })
+    output = irToDart(result.ir, { sourceName: inputPath, dataName })
   } else {
     console.error(`Unknown target: ${target} (expected html, ir or flutter-dart)`)
     process.exit(1)
@@ -120,22 +137,31 @@ function main(): void {
 }
 
 function runCheck(args: string[]): void {
-  const inputPath = args.find((a) => !a.startsWith('-'))
-  const json = args.includes('--json')
-  const unknown = args.find((a) => a.startsWith('-') && a !== '--json')
-  if (unknown) {
-    console.error(`Unknown option: ${unknown}`)
-    process.exit(1)
+  let inputPath: string | undefined
+  let json = false
+  let template = false
+  let data: unknown
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? ''
+    if (arg === '--json') json = true
+    else if (arg === '--template') template = true
+    else if (arg === '--data') {
+      data = readDataFile(args[i + 1] ?? '')
+      i += 1
+    } else if (arg.startsWith('-')) {
+      console.error(`Unknown option: ${arg}`)
+      process.exit(1)
+    } else inputPath ??= arg
   }
   if (!inputPath) {
     console.error('Missing input file for check.')
     process.exit(1)
   }
-  const result = compileFileToIR(inputPath)
+  const result = compileFileToIR(inputPath, { data, template })
   if (json) process.stdout.write(JSON.stringify(result.diagnostics, null, 2) + '\n')
   else if (result.diagnostics.length === 0) console.log(`${inputPath}: no problems`)
   else printDiagnostics(result, inputPath)
-  process.exit(result.ir ? 0 : 1)
+  process.exit(result.diagnostics.some((d) => d.severity === 'error') ? 1 : 0)
 }
 
 function runServe(args: string[]): void {
