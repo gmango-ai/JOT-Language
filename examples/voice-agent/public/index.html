@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JOT voice studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block">
+<link rel="stylesheet" href="/console.css">
+</head>
+<body>
+<header class="top band">
+  <div class="brand">JOT voice studio</div>
+  <div class="who">
+    <label for="person">Person</label>
+    <select id="person" aria-label="Person"></select>
+    <form id="add-person" class="add">
+      <input id="new-person" placeholder="new person id" autocomplete="off" pattern="[a-z0-9][a-z0-9\-]{0,31}" aria-label="New person id">
+      <button type="submit">Add</button>
+    </form>
+  </div>
+  <div class="appurl">
+    <span>App server</span>
+    <code id="app-url"></code>
+    <button id="copy-url" type="button">Copy</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="talk panel" aria-label="Conversation">
+    <div class="voice">
+      <button id="talk" class="talk-button" type="button" aria-pressed="false">
+        <span class="ring" aria-hidden="true"></span>
+        <span class="material-symbols-outlined" aria-hidden="true">mic</span>
+        <span id="talk-label">Start talking</span>
+      </button>
+      <div class="voice-side">
+        <p id="voice-status" class="status" aria-live="polite">Voice is off.</p>
+        <div class="voice-controls">
+          <button id="mute" type="button" disabled>Mute mic</button>
+          <button id="end" type="button" disabled>End</button>
+        </div>
+      </div>
+    </div>
+    <form id="say" class="say">
+      <input id="say-text" placeholder="Or type to the assistant…" autocomplete="off" aria-label="Message">
+      <button type="submit" disabled id="say-send">Send</button>
+    </form>
+    <ol id="log" class="log" aria-live="polite"></ol>
+    <div class="facts">
+      <h2>What it knows about this person</h2>
+      <ul id="facts"></ul>
+    </div>
+  </section>
+
+  <section class="work panel" aria-label="Workspace">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="preview" aria-selected="true">Preview</button>
+      <button role="tab" data-tab="source" aria-selected="false">Source</button>
+      <button role="tab" data-tab="stats" aria-selected="false">Language test</button>
+    </nav>
+
+    <div id="tab-preview" class="tab">
+      <div class="bar">
+        <button id="back" type="button" aria-label="Back" disabled><span class="material-symbols-outlined">arrow_back</span></button>
+        <div id="screens" class="chips" role="list"></div>
+        <div class="devices" role="group" aria-label="Width">
+          <button data-width="390" aria-pressed="true">Phone</button>
+          <button data-width="768" aria-pressed="false">Tablet</button>
+          <button data-width="1200" aria-pressed="false">Desktop</button>
+        </div>
+        <button id="undo" type="button">Undo</button>
+      </div>
+      <div class="stage">
+        <div id="device" class="device" style="--w:390px">
+          <div id="frame" class="frame"></div>
+        </div>
+      </div>
+      <p class="note">Web preview of the same IR your Flutter app receives. The app is the reference renderer: it applies your app theme.</p>
+    </div>
+
+    <div id="tab-source" class="tab" hidden>
+      <div class="bar">
+        <select id="source-path" aria-label="Screen"></select>
+        <input id="source-new" placeholder="/new-screen" aria-label="New screen path" autocomplete="off">
+        <button id="source-save" type="button" class="primary">Check and save</button>
+      </div>
+      <textarea id="source" spellcheck="false" aria-label="JOTL source"></textarea>
+      <ul id="source-diags" class="diags"></ul>
+    </div>
+
+    <div id="tab-stats" class="tab" hidden>
+      <div class="kpis" id="kpis"></div>
+      <h3>Compile errors the model made</h3>
+      <div id="codes" class="codes"></div>
+      <h3>Every write</h3>
+      <div class="scroll"><table class="writes"><thead><tr><th>Time</th><th>Screen</th><th>Try</th><th>Result</th><th>Size</th></tr></thead><tbody id="writes"></tbody></table></div>
+      <button id="copy-stats" type="button">Copy stats as JSON</button>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<audio id="remote-audio" autoplay></audio>
+<script type="module" src="/console.js"></script>
+</body>
+</html>
