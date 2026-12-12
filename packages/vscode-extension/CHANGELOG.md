@@ -1,5 +1,11 @@
 # Changelog — jotlang-language
 
+## Unreleased — JOTL v0.5
+
+- **`.jot` files are JOTL v0.5.** The language server checks them with the v0.5 compiler (the same diagnostics as `jotl check`, with the nearest `jotl.config.jot`), and completes and documents v0.5 tags, variants, attributes, events, actions, `&` data paths and `$` loop variables.
+- **v0.4 files** keep the v0.4 features under the new language mode **JOTL v0.4** (`jotlang-v04`). Pick it from the language picker, or map files with `"files.associations": { "**/legacy/**/*.jot": "jotlang-v04" }` (D46).
+- Highlighting is still the v0.4 grammar for both modes; a v0.5 grammar follows.
+
 ## 0.5.1 — solid-jotlang support
 
 - **Syntax highlighting for `>> component Name:`** — the `component` keyword and `Name` identifier are now styled distinctly (`entity.name.class.component.jot`).

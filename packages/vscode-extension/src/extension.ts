@@ -32,7 +32,12 @@ export function activate(context: ExtensionContext): void {
   };
 
   const clientOptions: LanguageClientOptions = {
-    documentSelector: [{ scheme: 'file', language: 'jotlang' }],
+    // `.jot` files are v0.5 (`jotlang`); v0.4 files use the `jotlang-v04`
+    // language mode (D46). The server picks its features by language id.
+    documentSelector: [
+      { scheme: 'file', language: 'jotlang' },
+      { scheme: 'file', language: 'jotlang-v04' },
+    ],
     synchronize: {
       fileEvents: workspace.createFileSystemWatcher('**/*.jot'),
     },

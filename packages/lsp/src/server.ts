@@ -31,6 +31,10 @@ import { buildTokenIndex } from './parser/index';
 import { computeDiagnostics } from './features/diagnostics';
 import { computeCompletions } from './features/completions';
 import { computeHover } from './features/hover';
+import { completionsV05 } from './v05/completions';
+import { diagnosticsV05 } from './v05/diagnostics';
+import { hoverV05 } from './v05/hover';
+import { declaredBreakpoints, findProjectConfig, loadSample, uriToPath } from './v05/project';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -61,6 +65,19 @@ function analyze(doc: TextDocument): CachedAnalysis {
   return analysis;
 }
 
+/**
+ * `.jot` files are v0.5 (language id `jotlang`); v0.4 files use the language
+ * mode `jotlang-v04` and keep the v0.4 features (D46).
+ */
+function isV04(doc: TextDocument): boolean {
+  return doc.languageId === 'jotlang-v04';
+}
+
+function diagnosticsFor(doc: TextDocument): Diagnostic[] {
+  if (isV04(doc)) return computeDiagnostics(analyze(doc).tokens);
+  return diagnosticsV05(doc.getText(), uriToPath(doc.uri));
+}
+
 // ─────────────────────────────────────────────────────
 // Initialization
 // ─────────────────────────────────────────────────────
@@ -70,7 +87,7 @@ connection.onInitialize((_params: InitializeParams): InitializeResult => {
       textDocumentSync: TextDocumentSyncKind.Incremental,
       completionProvider: {
         resolveProvider: false,
-        triggerCharacters: ['>', '/', '!', '.', '[', ' ', '=', '&', '@', '$', '^'],
+        triggerCharacters: ['>', '/', '!', '.', '[', ' ', '=', '&', '@', '$', '^', '~', '<'],
       },
       hoverProvider: true,
       diagnosticProvider: {
@@ -80,24 +97,22 @@ connection.onInitialize((_params: InitializeParams): InitializeResult => {
     },
     serverInfo: {
       name: 'jotlang-lsp',
-      version: '0.6.0',
+      version: '0.7.0',
     },
   };
 });
 
 connection.onInitialized(() => {
-  connection.console.log('JOTLANG language server initialized.');
+  connection.console.log('JOTL language server initialized (v0.5; v0.4 for the jotlang-v04 mode).');
 });
 
 // ─────────────────────────────────────────────────────
 // Document lifecycle → diagnostics
 // ─────────────────────────────────────────────────────
 documents.onDidChangeContent(change => {
-  const analysis = analyze(change.document);
-  const diagnostics: Diagnostic[] = computeDiagnostics(analysis.tokens);
   connection.sendDiagnostics({
     uri: change.document.uri,
-    diagnostics,
+    diagnostics: diagnosticsFor(change.document),
   });
 });
 
@@ -118,10 +133,9 @@ connection.languages.diagnostics.on(
         items: [],
       };
     }
-    const analysis = analyze(doc);
     return {
       kind: DocumentDiagnosticReportKind.Full,
-      items: computeDiagnostics(analysis.tokens),
+      items: diagnosticsFor(doc),
     };
   },
 );
@@ -132,6 +146,17 @@ connection.languages.diagnostics.on(
 connection.onCompletion((params: TextDocumentPositionParams): CompletionItem[] => {
   const doc = documents.get(params.textDocument.uri);
   if (!doc) return [];
+  if (!isV04(doc)) {
+    const path = uriToPath(doc.uri);
+    const config = path ? findProjectConfig(path) : undefined;
+    return completionsV05({
+      text: doc.getText(),
+      line: params.position.line,
+      character: params.position.character,
+      breakpoints: declaredBreakpoints(config?.text, doc.getText()),
+      sample: path ? loadSample(path) : undefined,
+    });
+  }
   const analysis = analyze(doc);
   return computeCompletions({
     index: analysis.index,
@@ -147,6 +172,15 @@ connection.onCompletion((params: TextDocumentPositionParams): CompletionItem[] =
 connection.onHover((params: TextDocumentPositionParams): Hover | null => {
   const doc = documents.get(params.textDocument.uri);
   if (!doc) return null;
+  if (!isV04(doc)) {
+    const path = uriToPath(doc.uri);
+    return hoverV05({
+      text: doc.getText(),
+      line: params.position.line,
+      character: params.position.character,
+      sample: path ? loadSample(path) : undefined,
+    });
+  }
   const analysis = analyze(doc);
   return computeHover({
     index: analysis.index,
