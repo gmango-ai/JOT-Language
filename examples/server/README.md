@@ -56,6 +56,21 @@ Plain HTTP is for development only. Android blocks cleartext traffic by default:
 
 Without `JOTL_SERVER` the app shows the bundled G1 storefront. With it, that bundled screen is the offline fallback for `/` on a first launch with no connection.
 
+## As a static release
+
+The same screens can be served with no server at request time: [`release.mjs`](./release.mjs) renders them once, with the shop's data, into a static release (`spec/PROTOCOL.md` §8), and the app's release mode syncs it and serves it on the device.
+
+```bash
+node examples/server/release.mjs                     # writes examples/server/release/
+
+cd flutter/jotl_flutter/example
+flutter build web --dart-define=JOTL_RELEASE=/release/manifest.json --no-web-resources-cdn
+cd ../../..
+node examples/server/server.mjs                      # serves the app and /release/
+```
+
+Change a screen, run `release.mjs` again, and reopen or resume the app: it downloads only the screens that changed and switches to the new release. Any static host works in place of the example server. The release is a snapshot: the cart is empty, `/orders/:id` is not included, and add to cart reports an error because `@post` has no handler on the device yet.
+
 ## End-to-end test
 
 [`e2e.mjs`](./e2e.mjs) starts this server on a copy of `screens/` and drives the web build in Chromium through the app's accessibility tree. It checks:
