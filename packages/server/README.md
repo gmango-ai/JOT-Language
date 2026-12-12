@@ -68,6 +68,26 @@ createServer(toNodeHandler(jotl.handle)).listen(3000)
 - `jotl.close()`: stops watching the folder and answers waiting polls.
 - `navigate(path)`, `reload()`, `readPost(request)`: protocol helpers for handlers you write yourself.
 
+## Static releases
+
+A static release renders every screen once into files any static host serves (a CDN, GitHub Pages, a bucket). An app with `JotlLocalClient` and `JotlPublishedScreens` (jotl_flutter) syncs it, so changing a screen is a deploy and nothing runs at request time (`spec/PROTOCOL.md` §8).
+
+```js
+import { createJotlServer, exportRelease, writeRelease } from 'jotlang-server'
+
+const jotl = createJotlServer({ screens: './screens', load })
+const release = await exportRelease(jotl, { paths: ['/products/tote', '/products/mug'] })
+await writeRelease('./public/release', release)   // manifest.json and screens/<hash>.json
+```
+
+Routes without parameters are always included; a route with parameters needs a path for each page. `release.skipped` lists the routes with parameters that no path covered. A screen that does not compile, or a loader that answers with a `Response`, makes the export fail, so a broken screen never ships. Earlier screen files are kept in the folder for apps that are still downloading them.
+
+For a folder of screens without data loaders, the command line does the same:
+
+```bash
+npx jotlang-server export screens public/release
+```
+
 ## Errors
 
 A template error or data that does not fit the template is never sent to the app as a half-rendered screen. The server answers `500`; in development the body holds the diagnostics with file, line and column:

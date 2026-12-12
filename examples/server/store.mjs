@@ -20,6 +20,9 @@ const products = [
   { id: 'shirt', name: 'Linen shirt', price: 7200, collection: 'linen', soldOut: true, image: 'shirt.jpg', blurb: 'Garment-dyed European linen.', details: ['European linen', 'Garment-dyed', 'Relaxed fit'] },
 ]
 
+/** The catalogue's pages, for exporting the shop as a static release (release.mjs). */
+export const cataloguePaths = () => [...collections.map((c) => `/collections/${c.id}`), ...products.map((p) => `/products/${p.id}`)]
+
 export function createStore() {
   const cart = new Map() // product id → quantity
   const orders = new Map()

@@ -13,3 +13,4 @@ export {
 export { BadRequestError, type PostBody, SUPPORTED_VERSIONS, isLocalPath, navigate, readPost, reload } from './protocol'
 export { routeForFile } from './routes'
 export { type FetchHandler, type NodeHandlerOptions, toNodeHandler } from './node'
+export { type Release, type ReleaseManifest, type ReleaseOptions, exportRelease, writeRelease } from './release'

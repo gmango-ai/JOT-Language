@@ -139,7 +139,8 @@ class JotlRemote extends StatefulWidget {
 
   /// Follows a development server's changes (D42): when it sends `JOTL-Live`,
   /// every screen reloads as soon as a file changes. Production servers never
-  /// send it, so this only has an effect during development.
+  /// send it; a [JotlLocalClient] does, so screens kept on the device or a
+  /// newly synced release show at once (spec/PROTOCOL.md §8).
   final bool live;
 
   /// The nearest [JotlRemote] above [context].

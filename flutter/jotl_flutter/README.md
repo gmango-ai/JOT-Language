@@ -76,6 +76,32 @@ JotlRemote(
 - **Newer servers.** In release builds a tag this version does not know renders its children or text, so a screen from a newer server degrades instead of showing an error (`JotlTheme.markUnsupported`, on in debug builds).
 - `screenBuilder`, `loadingBuilder`, `errorBuilder` and `routeBuilder` replace the default `Scaffold`, spinner, error view and `MaterialPageRoute`.
 
+## Screens on the device
+
+`JotlLocalClient` is a JOTL server inside the app: give it to `JotlRemote` as its `httpClient` and everything above (caching, navigation, live updates) works unchanged, with no server at request time (`spec/PROTOCOL.md` §8). It serves each path from the first layer that has it:
+
+```dart
+import 'package:jotl_flutter/remote.dart';
+import 'package:jotl_flutter/remote_io.dart'; // JotlDirectoryStorage (not on the web)
+
+final mine = JotlDeviceScreens(storage: JotlDirectoryStorage(myScreensDir));      // made for this person
+final main = JotlPublishedScreens(
+  manifestUrl: Uri.parse('https://cdn.example/app/manifest.json'),               // a static release
+  storage: JotlDirectoryStorage(releaseDir),
+);
+final local = JotlLocalClient(layers: [mine, main, JotlDeviceScreens(screens: bundledIr)]);
+
+await Future.wait([mine.load(), main.load()]);   // what was kept, so the app opens offline
+unawaited(main.sync());                           // and again when the app resumes
+
+JotlRemote(baseUrl: local.baseUrl, httpClient: local, child: MaterialApp(home: const JotlRemoteScreen(path: '/')))
+```
+
+- **Layers.** `JotlDeviceScreens` holds screens kept on the device; `put` accepts only IR this app can render, so a broken screen never replaces a working one, and `remove` brings back whatever the layers below have. `JotlPublishedScreens` syncs a release made with `jotlang-server` (`exportRelease`, or `jotlang-server export`). Implement `JotlScreenLayer` for any other source.
+- **Releases switch whole.** `sync()` downloads only the screens that changed and switches once all of them have arrived and parse. A failed download keeps the release on display, and a release made for a newer IR version is skipped.
+- **Live.** When a layer changes, open screens reload at once, including a screen that was not there before.
+- **Not yet.** `@post` has no handlers on the device, and screens in a release carry the data they were exported with.
+
 ## Tests
 
 ```bash

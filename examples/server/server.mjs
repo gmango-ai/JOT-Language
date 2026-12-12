@@ -8,7 +8,8 @@
 //   node examples/server/server.mjs                 # http://127.0.0.1:8787
 //
 // Environment: PORT (8787), HOST (127.0.0.1), SCREENS_DIR (./screens),
-// WEB_DIR (the example app's build/web), NODE_ENV=production for production errors.
+// WEB_DIR (the example app's build/web), RELEASE_DIR (./release, served at
+// /release/), NODE_ENV=production for production errors.
 // HOST=0.0.0.0 makes it reachable from a phone on the same network; it then
 // prints the addresses to open.
 import { readFile, stat } from 'node:fs/promises'
@@ -24,6 +25,7 @@ const port = Number(process.env.PORT ?? 8787)
 const host = process.env.HOST ?? '127.0.0.1'
 const screensDir = resolve(process.env.SCREENS_DIR ?? join(here, 'screens'))
 const webDir = resolve(process.env.WEB_DIR ?? join(here, '../../flutter/jotl_flutter/example/build/web'))
+const releaseDir = resolve(process.env.RELEASE_DIR ?? join(here, 'release')) // written by release.mjs
 const dev = process.env.NODE_ENV !== 'production'
 
 const store = createStore()
@@ -50,16 +52,16 @@ const types = {
   '.otf': 'font/otf',
 }
 
-/** Serves a file from the web build; `/` is index.html. */
-async function staticFile(pathname) {
+/** Serves a file from `root` (the web build by default); `/` is index.html. */
+async function staticFile(pathname, root = webDir) {
   let rel
   try {
     rel = normalize(decodeURIComponent(pathname === '/' ? '/index.html' : pathname))
   } catch {
     return new Response('Bad request', { status: 400 })
   }
-  const file = join(webDir, rel)
-  if (!file.startsWith(webDir + sep)) return new Response('Not found', { status: 404 })
+  const file = join(root, rel)
+  if (!file.startsWith(root + sep)) return new Response('Not found', { status: 404 })
   try {
     if (!(await stat(file)).isFile()) throw new Error('not a file')
     return new Response(await readFile(file), {
@@ -75,6 +77,8 @@ const app = (request) => {
   const { pathname } = new URL(request.url)
   if (pathname === '/jotl' || pathname.startsWith('/jotl/')) return jotl.handle(request)
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 })
+  // A static release (release.mjs), for the app's JOTL_RELEASE mode: any static host would do.
+  if (pathname.startsWith('/release/')) return staticFile(pathname.slice('/release'.length), releaseDir)
   return staticFile(pathname)
 }
 

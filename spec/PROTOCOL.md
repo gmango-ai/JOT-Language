@@ -1,6 +1,6 @@
 # JOTL wire protocol
 
-**Status: draft, with JOTL v0.5 (D37–D43).** How an app fetches screens from a server and sends actions back. `jotlang-server` (`packages/server`) implements the server side and `package:jotl_flutter/remote.dart` the client side, but any HTTP server that follows this document works with the app.
+**Status: draft, with JOTL v0.5 (D37–D43, D47).** How an app fetches screens from a server and sends actions back. `jotlang-server` (`packages/server`) implements the server side and `package:jotl_flutter/remote.dart` the client side, but any HTTP server that follows this document works with the app.
 
 The server renders `.jot` templates with data (RULEBOOK §17–§18) and sends plain IR (`spec/IR.md`). The app never runs code from the server: it renders IR and performs a small, fixed set of built-in actions. Layout, copy, data and flows made of screens, links and forms change on the server without an app release; new tags, device features and host actions need one.
 
@@ -137,4 +137,44 @@ A screen that does not compile or render answers `500` with:
 Lines and columns are 1-based; `endColumn` is exclusive. `file` is relative to the screens folder; a diagnostic in `jotl.config.jot` names that file instead. An error thrown by a data loader or an action answers `{"error": "server-error", "message": "…", "stack": "…"}`.
 
 The app shows these details in place of the screen, also when it had a good copy before, so the problem is seen on the device where it happens. When the server sent `JOTL-Live`, the screen comes back by itself once the file is fixed. Connection errors keep the cached copy, as in §5.
+
+## 8. Screens on the device (D47)
+
+An app can serve its screens itself. `JotlLocalClient` (`package:jotl_flutter/remote.dart`) answers the requests of §2 and §7.1 inside the app, so caching, navigation and live updates work as they do against a server, with no server at request time. It serves each path from the first of its layers that has it, for example:
+
+1. screens kept on the device, such as ones made for this person (`JotlDeviceScreens`);
+2. a static release synced from a CDN or git host (§8.1, `JotlPublishedScreens`);
+3. screens bundled with the app.
+
+Every response carries `JOTL-Live`, errors included, and the poll answers when any layer changes, so a screen kept on the device or a newly synced release shows at once, and a screen no layer has yet appears when one gets it. `@post` has no handlers on the device yet and answers `404`.
+
+### 8.1 Static releases
+
+A release is a folder any static host can serve:
+
+```
+manifest.json
+screens/b436f7625bc4015843e3.json
+screens/bc197443e928b695104f.json
+```
+
+```json
+{
+  "jotl": "0.5",
+  "release": "119b9c1fa877",
+  "screens": {
+    "/": "screens/b436f7625bc4015843e3.json",
+    "/products/tote": "screens/bc197443e928b695104f.json"
+  }
+}
+```
+
+- `jotl` is the IR version of every screen. An app skips a release it cannot render and keeps the last one it could, so old app builds are safe while newer ones move on.
+- `release` changes whenever any screen does; the same screens give the same id.
+- `screens` maps each path to a file relative to the manifest. Files stay inside the release folder: no scheme, no leading `/`, no `..`. They are named after their contents, so a host can cache them forever; the manifest itself must be revalidated (`Cache-Control: no-cache` or a short lifetime).
+- The app downloads only the files it does not have, and switches to the new release once every one of them has arrived and parses. It never shows a mix of two releases, and a failed download keeps the release on display.
+- Keep older files on the host for a while, so an app that is still downloading the previous release can finish.
+- Screens are rendered once, when the release is made: their data is a snapshot. A route with parameters is included once per path given (`/products/tote`). Screens that differ per user belong on a server or on the device.
+
+`exportRelease(server, { paths })` in `jotlang-server` makes a release with the server's data loaders; `jotlang-server export <screens> <out>` does it for a folder of screens without loaders.
 
